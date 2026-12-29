@@ -86,9 +86,9 @@ Each [release](https://github.com/alptekinsunnetci/rootstation/releases) comes w
 server then downloads them instead of building, which is faster and needs less memory:
 
 ```sh
-git clone --branch v1.0.0 https://github.com/alptekinsunnetci/rootstation.git /opt/rootstation
+git clone --branch v1.1.0 https://github.com/alptekinsunnetci/rootstation.git /opt/rootstation
 cd /opt/rootstation
-IMAGE_PREFIX=ghcr.io/alptekinsunnetci/rootstation- VERSION=1.0.0 ./install.sh
+IMAGE_PREFIX=ghcr.io/alptekinsunnetci/rootstation- VERSION=1.1.0 ./install.sh
 ```
 
 The script writes both values to `.env`. For an existing installation add them there yourself and run `./update.sh`.
@@ -104,7 +104,7 @@ git pull
 ```
 
 With ready-made images take the files of the same release instead of `git pull`, for example
-`git fetch --tags && git checkout v1.1.0`, and change `VERSION` in `.env` before `./update.sh`.
+`git fetch --tags && git checkout v1.2.0`, and change `VERSION` in `.env` before `./update.sh`.
 
 Panel, databases and the other services are replaced at once. That does not interrupt the streams.
 Replacing the engine disconnects everybody for a few seconds. Choose the time in the panel under
