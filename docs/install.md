@@ -108,7 +108,8 @@ git pull
 With ready-made images take the files of the same release instead of `git pull`, for example
 `git fetch --tags && git checkout v1.3.0`, and change `VERSION` in `.env` before `./update.sh`.
 
-Panel, databases and the other services are replaced at once. That does not interrupt the streams.
+Panel, databases and the other services are replaced at once. That does not interrupt the radio streams. **Video** stations are
+interrupted for some seconds, if there are any; encoders usually connect again by themselves.
 Replacing the engine disconnects everybody for a few seconds. Choose the time in the panel under
 **System → Engine update**. `./update.sh now` does not wait.
 

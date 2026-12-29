@@ -102,20 +102,23 @@ type Server struct {
 	archiveNow  chan struct{}
 	archiveWarn atomic.Pointer[[]string]
 
-	syncNow     chan struct{}
-	edgesNow    chan struct{}
-	edgeMu      sync.Mutex
-	edges       []*edge // guarded by edgeMu
-	filesNow    chan struct{}
-	conversions map[string][]time.Time // only for filesLoop
-	live        atomic.Pointer[engineStatus]
-	liveErr     atomic.Pointer[string]
-	syncErr     atomic.Pointer[string]
-	video       *engineClient // nil when it is not installed
-	videoNow    chan struct{}
-	videoLive   atomic.Pointer[engineStatus]
-	videoErr    atomic.Pointer[string]
-	setupMu     sync.Mutex
+	syncNow   chan struct{}
+	edgesNow  chan struct{}
+	edgeMu    sync.Mutex
+	edges     []*edge // guarded by edgeMu
+	filesNow  chan struct{}
+	videosNow chan struct{}
+
+	conversionsMu sync.Mutex
+	conversions   map[string][]time.Time
+	live          atomic.Pointer[engineStatus]
+	liveErr       atomic.Pointer[string]
+	syncErr       atomic.Pointer[string]
+	video         *engineClient // nil when it is not installed
+	videoNow      chan struct{}
+	videoLive     atomic.Pointer[engineStatus]
+	videoErr      atomic.Pointer[string]
+	setupMu       sync.Mutex
 
 	rollMu  sync.RWMutex // locked while detailed sessions become totals
 	drainMu sync.Map     // spool -> *sync.Mutex
@@ -142,7 +145,7 @@ func New(ctx context.Context, cfg Config, web fs.FS) (*Server, error) {
 	}
 	s := &Server{cfg: cfg, db: db, box: b, engine: newEngineClient(cfg.EngineSocket), verifier: auth.NewVerifier(),
 		logins: auth.NewGuard(auth.Limits{Pair: 10, Address: 30, Account: 50, Window: 15 * time.Minute}),
-		codes:  auth.NewGuard(auth.Limits{Pair: 5, Address: 10, Account: 10, Window: 15 * time.Minute}), web: web, syncNow: make(chan struct{}, 1), edgesNow: make(chan struct{}, 1), filesNow: make(chan struct{}, 1), conversions: map[string][]time.Time{}, geoNow: make(chan struct{}, 1), archiveNow: make(chan struct{}, 1), videoNow: make(chan struct{}, 1)}
+		codes:  auth.NewGuard(auth.Limits{Pair: 5, Address: 10, Account: 10, Window: 15 * time.Minute}), web: web, syncNow: make(chan struct{}, 1), edgesNow: make(chan struct{}, 1), filesNow: make(chan struct{}, 1), videosNow: make(chan struct{}, 1), conversions: map[string][]time.Time{}, geoNow: make(chan struct{}, 1), archiveNow: make(chan struct{}, 1), videoNow: make(chan struct{}, 1)}
 	if cfg.VideoSocket != "" {
 		s.video = newEngineClient(cfg.VideoSocket)
 	}

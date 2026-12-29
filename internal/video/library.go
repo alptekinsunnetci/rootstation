@@ -246,6 +246,18 @@ func (l *library) used(station string) (n int64) {
 	return n
 }
 
+// kept is the size of the recordings that are not deleted to make room.
+func (l *library) kept(station string) (n int64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, r := range l.list[station] {
+		if r.Done && r.Keep {
+			n += r.Bytes
+		}
+	}
+	return n
+}
+
 // change sets what the station decides about a recording.
 func (l *library) change(station, id string, f func(*recording)) (recording, error) {
 	l.mu.Lock()

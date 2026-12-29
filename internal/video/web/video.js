@@ -10,6 +10,7 @@
   const native = video.canPlayType('application/vnd.apple.mpegurl') && (phone || !(window.MediaSource || window.ManagedMediaSource));
 
   let at = 0; // where a recording goes on
+  let before = ''; // the session before this one; the server knows whether the station has ended it
   let stopped = 0; // when the viewer pressed pause
   let hls = null, online = Boolean(source), wanted = !source && !/[?&]autoplay=0\b/.test(location.search), failures = 0, timer = 0, session = '', started = false;
   let rtc = null, instant = false, paused = false, notBefore = 0; // WebRTC: whether the station offers it, whether its encoder is away, and when to try it again
@@ -41,21 +42,30 @@
   }
   function teardown() {
     clearTimeout(timer);
-    goodbye();
     if (hls) { hls.destroy(); hls = null; }
     if (rtc) { rtc.close(); rtc = null; video.srcObject = null; }
+    if (session) before = session;
+    goodbye();
     if (video.src) { video.removeAttribute('src'); video.load(); }
     started = false; remote = '';
     flag('edge', false);
     el('quality').hidden = true;
   }
 
-  const library = () => window.Hls ? Promise.resolve() : new Promise((ok, fail) => {
+  let loading = null;
+  const library = () => window.Hls ? Promise.resolve() : loading ??= new Promise((ok, fail) => {
     const s = document.createElement('script');
     s.src = '/player-assets/hls.js';
-    s.onload = ok; s.onerror = fail;
+    s.onload = ok; s.onerror = () => { loading = null; fail(); };
     document.head.append(s);
   });
+  function sentAway() {
+    teardown();
+    online = false; wanted = false;
+    clearTimeout(timer);
+    notice(say.blocked);
+    show();
+  }
 
   function again(message) {
     teardown();
@@ -91,9 +101,10 @@
     try {
       const sdp = (await pc.createOffer()).sdp.replace(/useinbandfec=1/g, 'useinbandfec=1;stereo=1'); // without addresses of the viewer
       await pc.setLocalDescription({ type: 'offer', sdp });
-      const r = await fetch(`/${station}/whep`, { method: 'POST', headers: { 'Content-Type': 'application/sdp' }, body: sdp, signal: AbortSignal.timeout(5000) });
+      const r = await fetch(`/${station}/whep`, { method: 'POST', headers: { 'Content-Type': 'application/sdp', 'Last-Session': before }, body: sdp, signal: AbortSignal.timeout(5000) });
       const sid = r.ok && r.headers.get('Location')?.split('/').pop();
       if (pc !== rtc) { if (sid) navigator.sendBeacon(`/${station}/hls/${sid}/leave`); return; }
+      if (r.status === 403) return sentAway();
       if (!sid) return other(60000);
       session = sid;
       await pc.setRemoteDescription({ type: 'answer', sdp: await r.text() });
@@ -111,7 +122,8 @@
       (await pc.getStats()).forEach((x) => { if (x.type === 'inbound-rtp' && x.kind === 'video') s = x; });
       if (pc !== rtc) return;
       const now = Date.now(), decoded = s?.framesDecoded ?? 0, received = s?.bytesReceived ?? 0;
-      const gone = ['disconnected', 'failed', 'closed'].includes(pc.connectionState) || pc.getReceivers()[0]?.transport?.state === 'closed';
+      const ended = pc.getReceivers()[0]?.transport?.state === 'closed'; // by the server
+      const gone = ended || ['disconnected', 'failed', 'closed'].includes(pc.connectionState);
       if (decoded > frames) { moved = now; poor = Math.max(0, poor - 0.25); }
       else if (frames && received > bytes && !document.hidden) poor++;
       if (frames && now - moved > 1000) flag('wait', true);
@@ -122,7 +134,7 @@
       }
       else if (poor > 8) other(Infinity); // the line is too slow for this
       else if (gone && now - moved > 1500 || !paused && now - moved > 10000) {
-        if (now - begun < 30000) notBefore = now + 60000;
+        if (!ended && now - begun < 30000) notBefore = now + 60000;
         teardown();
         check();
       }
@@ -139,7 +151,8 @@
       play();
       return;
     }
-    try { await library(); } catch { return again(say.problem); }
+    try { await library(); } catch { return loaded() || again(say.problem); }
+    if (loaded() || !wanted || !online) return; // much can happen meanwhile
     if (!window.Hls || !Hls.isSupported()) { video.src = url; return play(); }
     root.dataset.way = 'hls.js';
     const h = hls = new Hls({ capLevelToPlayerSize: true, backBufferLength: 60, ...(source ? { startPosition: at } : { lowLatencyMode: true, maxLiveSyncPlaybackRate: 1.1 }) });
@@ -156,7 +169,7 @@
     h.on(Hls.Events.ERROR, (_, e) => {
       if (!e.fatal || h !== hls) return;
       const code = e.response?.code;
-      if (code === 403) { teardown(); online = false; wanted = false; clearTimeout(timer); notice(say.blocked); return show(); }
+      if (code === 403) return sentAway();
       if (e.type === Hls.ErrorTypes.MEDIA_ERROR && Date.now() - recovered > 10000) { recovered = Date.now(); return h.recoverMediaError(); }
       again(code === 503 ? say.busy : say.problem);
     });
@@ -201,11 +214,11 @@
     } catch { /* the next round tries again */ }
     if (d) {
       document.dispatchEvent(new CustomEvent('station', { detail: d }));
-      const before = online;
+      const was = online;
       instant = Boolean(d.webrtc && window.RTCPeerConnection);
       paused = d.state === 'hold';
       online = d.online || instant && Date.now() >= notBefore; // WebRTC is ready before HLS
-      if (online && !before) failures = 0;
+      if (online && !was) failures = 0;
       if (!online && (!started || rtc || video.paused || video.readyState < 3)) {
         if (loaded()) teardown();
         notice(say.off, say.offHint);

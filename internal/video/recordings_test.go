@@ -247,6 +247,9 @@ func TestLibrary(t *testing.T) {
 	if !l.makeRoom("tv", 50, 260) || ids(l, "tv") != "41" {
 		t.Error(ids(l, "tv"))
 	}
+	if n := l.kept("tv"); n != 100 {
+		t.Error("kept", n)
+	}
 	if l.makeRoom("tv", 50, 90) || ids(l, "tv") != "1" { // one is kept
 		t.Error(ids(l, "tv"))
 	}

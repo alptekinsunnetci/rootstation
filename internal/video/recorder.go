@@ -96,9 +96,11 @@ func (r *recorder) take(s *av.Segment) {
 		return
 	}
 	share := int64(c.RecordGB) * 1e9
-	// Half of the share is the most for one file, because the oldest file is
-	// deleted when the share is used up.
-	if r.lost.Swap(false) || r.cur != nil && (!s.Head.Same(r.head) || r.time > maxRecording || r.offset > share/2) {
+	// Half of what is not taken by recordings that are kept is the most for one
+	// file. The oldest file is deleted when the share is used up, and that must
+	// not be the one before of the same broadcast right after it has ended.
+	free := share - r.st.s.library.kept(r.st.id)
+	if r.lost.Swap(false) || r.cur != nil && (!s.Head.Same(r.head) || r.time > maxRecording || r.offset > free/2) {
 		r.end()
 	}
 	code, err := r.write(s, share)
@@ -115,7 +117,7 @@ func (r *recorder) take(s *av.Segment) {
 // write returns a code for the panel when recording is not possible.
 func (r *recorder) write(s *av.Segment, share int64) (code string, err error) {
 	lib := r.st.s.library
-	if !lib.makeRoom(r.st.id, int64(s.Size), share) {
+	if share-lib.kept(r.st.id) < share/20 || !lib.makeRoom(r.st.id, int64(s.Size), share) {
 		if r.cur != nil {
 			r.end()
 		}

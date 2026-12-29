@@ -198,6 +198,9 @@ func (s *Service) whep(w *counter, r *request, st *station, sid string) {
 	case !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), sdpType):
 		http.Error(w, "the offer has to be "+sdpType, http.StatusUnsupportedMediaType)
 		return
+	case s.sentAway(r.Header.Get("Last-Session")): // the player says which session it had
+		refusal(w, errKicked)
+		return
 	case !st.instant.ready() || r.edge != "":
 		h.Set("Retry-After", "10")
 		http.Error(w, realtime.ErrNoStream.Error(), http.StatusConflict)

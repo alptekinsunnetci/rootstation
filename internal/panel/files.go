@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -189,10 +190,14 @@ func (c *call) logoDelete() error {
 // filesLoop converts backup files to the format each mount needs and removes
 // files nothing refers to any more.
 func (s *Server) filesLoop(ctx context.Context) {
+	// Videos take minutes. The files of radio stations must not wait for them.
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Go(func() { s.convertVideos(ctx) })
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	for {
-		if err := s.convertMissing(ctx); err != nil && ctx.Err() == nil {
+		if err := s.convertMissing(ctx, false); err != nil && ctx.Err() == nil {
 			slog.Error("backup file conversion", "err", err)
 		}
 		if err := s.sweepFiles(ctx); err != nil && ctx.Err() == nil {
@@ -203,16 +208,36 @@ func (s *Server) filesLoop(ctx context.Context) {
 			return
 		case <-t.C:
 		case <-s.filesNow:
+			poke(s.videosNow)
 		}
 	}
 }
 
-func (s *Server) convertMissing(ctx context.Context) error {
+func (s *Server) convertVideos(ctx context.Context) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		if err := s.convertMissing(ctx, true); err != nil && ctx.Err() == nil {
+			slog.Error("backup video conversion", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		case <-s.videosNow:
+		}
+	}
+}
+
+func (s *Server) convertMissing(ctx context.Context, video bool) error {
 	list, err := loadStations(ctx, s.db, nil)
 	if err != nil {
 		return err
 	}
 	for _, st := range list {
+		if (st.Kind == config.KindVideo) != video {
+			continue
+		}
 		if err := s.dropVariants(ctx, st); err != nil {
 			return err
 		}
@@ -232,7 +257,9 @@ func (s *Server) convertMissing(ctx context.Context) error {
 				return err // media container not reachable, try again later
 			}
 			done := st.ID + "/" + st.Backup.path
+			s.conversionsMu.Lock()
 			s.conversions[done] = append(s.conversions[done], time.Now())
+			s.conversionsMu.Unlock()
 			v := backupVariant{Codec: m.codec, SampleRate: m.sampleRate, Channels: m.channels, Bitrate: m.bitrate, Status: "ready", Seconds: float32(res.Seconds), path: job.Target}
 			if res.Error != "" {
 				v.Status, v.Error, v.path = "error", res.Error, ""
@@ -281,8 +308,9 @@ func (s *Server) dropVariants(ctx context.Context, st *station) error {
 }
 
 // mayConvert allows a station eight conversions of one upload in an hour.
-// Only filesLoop calls it.
 func (s *Server) mayConvert(station, upload string) bool {
+	s.conversionsMu.Lock()
+	defer s.conversionsMu.Unlock()
 	for k, v := range s.conversions {
 		if v = slices.DeleteFunc(v, func(t time.Time) bool { return time.Since(t) > time.Hour }); len(v) == 0 {
 			delete(s.conversions, k)

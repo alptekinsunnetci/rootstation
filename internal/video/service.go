@@ -226,8 +226,15 @@ func (s *Service) apply(snap *config.Snapshot) {
 		st := old[c.ID]
 		if st == nil {
 			st = s.newStation(c)
-		} else if before := st.cfg.Swap(c); before.SourcePasswordHash != c.SourcePasswordHash || before.Video.SRTPassphrase != c.Video.SRTPassphrase {
-			st.kick("new_key") // whoever had the old key may have to be locked out
+		} else {
+			// Whoever had the old key may have to be locked out.
+			before := st.cfg.Swap(c)
+			if before.SourcePasswordHash != c.SourcePasswordHash {
+				st.kickVia("rtmp", "new_key")
+			}
+			if before.Video.SRTPassphrase != c.Video.SRTPassphrase {
+				st.kickVia("srt", "new_key")
+			}
 		}
 		now[c.ID] = st
 	}

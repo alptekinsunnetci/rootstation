@@ -13,7 +13,7 @@ up() { # name alias image options...
 	docker rm -f "$name" >/dev/null 2>&1 || true
 	docker run -d --name "$name" --network $net --network-alias "$alias" "$@" "$image" ${cmd:-} >/dev/null
 }
-up rsbs-test-pg pg postgres:18-alpine -e POSTGRES_PASSWORD=test --tmpfs /var/lib/postgresql
+cmd="postgres -c max_connections=300" up rsbs-test-pg pg postgres:18-alpine -e POSTGRES_PASSWORD=test --tmpfs /var/lib/postgresql
 up rsbs-test-ch ch clickhouse/clickhouse-server:latest -e CLICKHOUSE_PASSWORD=test --tmpfs /var/lib/clickhouse --ulimit nofile=262144:262144
 if [ "$(docker inspect -f '{{.State.Running}}' rsbs-dev 2>/dev/null)" != true ]; then
 	docker build -q -t rsbs-dev -f deploy/dev.Dockerfile deploy >/dev/null

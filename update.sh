@@ -3,7 +3,7 @@
 # when you use ready-made images), then run ./update.sh
 #
 # Everything but the streaming engine is replaced at once; that does not
-# interrupt the streams. The new engine starts at the time that you choose in
+# interrupt the radio streams, but video stations for some seconds. The new engine starts at the time that you choose in
 # the panel under System, because listeners are cut off for a moment then.
 # Usage: ./update.sh [now]      now: replace the engine immediately, too
 set -eu

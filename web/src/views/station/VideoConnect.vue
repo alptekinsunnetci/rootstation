@@ -26,7 +26,7 @@ const limit = computed(() => props.s.quotas.max_bitrate_kbps)
 const key = ref('')
 const { busy, error, run } = useAction()
 async function reset() {
-  if (!(await ask(t('Make a new stream key?'), t('The old key stops working at once, and a running stream ends.'), t('Make new key')))) return
+  if (!(await ask(t('Make a new stream key?'), t('The old key stops working at once, and a stream that is sent with it ends.'), t('Make new key')))) return
   await run(async () => (key.value = (await api<{ stream_key: string }>('POST', `/stations/${props.s.id}/password`)).stream_key))
 }
 

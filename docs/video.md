@@ -136,7 +136,7 @@ The radio streams always go first.
 
 Switch on **Record** on the page **Recordings** of the station. From then on every broadcast is kept, also one that is
 running at that moment. If the encoder drops out and comes back within 30 seconds, it stays one recording. A new
-file begins after 12 hours, when the encoder changes the size of the picture, and when half of the space is used.
+file begins after 12 hours, when the encoder changes the size of the picture, and when half of the space that is not taken by kept recordings is used.
 Recordings under 10 seconds are not kept.
 
 - A recording can be shown on the public page, or watched only by people who have its address. The address of one that

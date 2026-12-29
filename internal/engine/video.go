@@ -36,9 +36,9 @@ type video struct {
 	client   *http.Client
 	err      atomic.Pointer[string] // the RTMP port cannot be opened
 
-	ports []net.Listener // guarded by Engine.applyMu
-	srt   []*srtPort     // likewise
-	udp   atomic.Int32   // its port, 0 while it is closed
+	ports map[string]net.Listener // by configured address, guarded by Engine.applyMu
+	srt   map[string]*srtPort     // likewise
+	udp   atomic.Int32            // its port, 0 while it is closed
 	names publicAddrs
 
 	mu     sync.Mutex
@@ -143,33 +143,42 @@ func (e *Engine) applyVideo(s *config.Snapshot) {
 		return
 	}
 	switch v := &e.video; {
-	case len(list) > 0 && len(v.ports)+len(v.srt) == 0:
+	case len(list) > 0: // a port that was taken the last time is tried again
 		v.err.Store(nil)
+		if v.ports == nil {
+			v.ports, v.srt = map[string]net.Listener{}, map[string]*srtPort{}
+		}
 		fail := func(err error) {
 			msg := err.Error()
 			v.err.Store(&msg)
 			slog.Error("the port for video encoders cannot be opened", "err", err)
 		}
 		for _, addr := range e.cfg.SRTListen {
+			if v.srt[addr] != nil {
+				continue
+			}
 			p, err := e.listenSRT(addr)
 			if err != nil {
 				fail(err)
 				continue
 			}
-			v.srt = append(v.srt, p)
+			v.srt[addr] = p
 			v.udp.Store(int32(p.u.LocalAddr().(*net.UDPAddr).Port))
 		}
 		for _, addr := range e.cfg.RTMPListen {
+			if v.ports[addr] != nil {
+				continue
+			}
 			ln, err := net.Listen("tcp", addr)
 			if err != nil {
 				fail(err)
 				continue
 			}
-			v.ports = append(v.ports, ln)
+			v.ports[addr] = ln
 			go e.acceptVideo(&listener{Listener: ln, proxies: e.cfg.Senders, max: int64(e.cfg.MaxConnections), open: &e.metrics.connections, refused: &e.metrics.refused,
 				perIP: e.cfg.MaxPerAddress, ips: &e.metrics.addresses, exempt: e.cfg.Trusted})
 		}
-	case len(list) == 0:
+	default:
 		for _, ln := range v.ports {
 			ln.Close()
 		}
@@ -177,6 +186,7 @@ func (e *Engine) applyVideo(s *config.Snapshot) {
 			p.close()
 		}
 		v.ports, v.srt = nil, nil
+		v.err.Store(nil)
 		v.udp.Store(0)
 	}
 }
@@ -306,20 +316,20 @@ func (e *Engine) videoEntries(r *http.Request) (out []directoryEntry) {
 func (e *Engine) VideoAddr() string {
 	e.applyMu.Lock()
 	defer e.applyMu.Unlock()
-	if len(e.video.ports) == 0 {
-		return ""
+	for _, ln := range e.video.ports {
+		return ln.Addr().String()
 	}
-	return e.video.ports[0].Addr().String()
+	return ""
 }
 
 // SRTAddr is the same for SRT.
 func (e *Engine) SRTAddr() string {
 	e.applyMu.Lock()
 	defer e.applyMu.Unlock()
-	if len(e.video.srt) == 0 {
-		return ""
+	for _, p := range e.video.srt {
+		return p.u.LocalAddr().String()
 	}
-	return e.video.srt[0].u.LocalAddr().String()
+	return ""
 }
 
 // SecureAddr is the first HTTPS address.

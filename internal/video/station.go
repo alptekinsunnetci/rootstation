@@ -135,6 +135,16 @@ func (st *station) kick(reason string) bool {
 	return true
 }
 
+// kickVia only disconnects an encoder that uses this protocol.
+func (st *station) kickVia(protocol, reason string) {
+	st.mu.Lock()
+	src := st.src
+	st.mu.Unlock()
+	if src != nil && src.via == protocol {
+		src.kick(reason)
+	}
+}
+
 func (st *station) remove() {
 	st.mu.Lock()
 	st.removed = true

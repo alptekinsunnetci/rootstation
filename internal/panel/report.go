@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"rootstation.com/broadcast-server/internal/config"
 )
 
 const geoCredit = "This product includes GeoLite Data created by MaxMind, available from https://www.maxmind.com"
@@ -166,10 +168,10 @@ func (c *call) reportStation() error {
 	if err != nil {
 		return err
 	}
-	return c.sendReport(s.ID, s.Name)
+	return c.sendReport(s.ID, s.Name, s.Kind == config.KindVideo)
 }
 
-func (c *call) reportServer() error { return c.sendReport("", "") }
+func (c *call) reportServer() error { return c.sendReport("", "", false) }
 
 type nowGroup struct {
 	Value     string `json:"value"`
@@ -220,7 +222,7 @@ func (c *call) sendNow(station string) error {
 	return c.json(nowReport{time.Now().UTC(), len(list), groups(countries), groups(cities)})
 }
 
-func (c *call) sendReport(id, name string) error {
+func (c *call) sendReport(id, name string, video bool) error {
 	set, err := c.S.settings(c.ctx())
 	if err != nil {
 		return err
@@ -236,6 +238,11 @@ func (c *call) sendReport(id, name string) error {
 	t := reportLanguages[c.R.URL.Query().Get("lang")]
 	if t == nil {
 		t = reportLanguages["tr"]
+	}
+	if video {
+		x := *t
+		x.title, x.duration, x.peak = t.video[0], t.video[1], t.video[2]
+		t = &x
 	}
 	if r.Name = name; id == "" {
 		r.Name = t.allStations
@@ -269,7 +276,8 @@ type reportTexts struct {
 	allStations, title, sessions, duration, average, peak, traffic, hours, hour, minutes, day, total, source string
 	unknown, other, note                                                                                     string
 	dims                                                                                                     map[string]string
-	columns                                                                                                  []string // of the CSV file
+	columns                                                                                                  []string  // of the CSV file
+	video                                                                                                    [3]string // title, duration and peak of a video station
 }
 
 var reportDims = []string{"station", "mount", "country", "city", "asn", "player", "device", "kind"}
@@ -282,6 +290,7 @@ var reportLanguages = map[string]*reportTexts{
 		dims: map[string]string{"station": "İstasyon", "mount": "Yayın noktası", "country": "Ülke", "city": "Şehir (yaklaşık)", "asn": "İnternet sağlayıcı (ASN)",
 			"player": "Player", "device": "Cihaz", "kind": "Bağlantı türü"},
 		columns: []string{"bolum", "deger", "oturum", "dinleme_saniye", "bayt"},
+		video:   [3]string{"İzleyici raporu", "İzleme süresi", "En yüksek izleyici"},
 	},
 	"en": {
 		allStations: "All stations", title: "Listener report", sessions: "Sessions", duration: "Listening time", average: "Average duration", peak: "Most listeners",
@@ -290,6 +299,7 @@ var reportLanguages = map[string]*reportTexts{
 		dims: map[string]string{"station": "Station", "mount": "Mount", "country": "Country", "city": "City (approximate)", "asn": "Internet provider (ASN)",
 			"player": "Player", "device": "Device", "kind": "Connection"},
 		columns: []string{"section", "value", "sessions", "listening_seconds", "bytes"},
+		video:   [3]string{"Viewer report", "Viewing time", "Most viewers"},
 	},
 }
 

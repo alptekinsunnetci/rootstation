@@ -123,7 +123,7 @@ export function errorText(e: unknown): string {
     too_many_targets: t('A station can send to at most five platforms.'),
     video_station: t('A video station does not have this.'),
     archive_off: t('The 5651 archive service is not installed.'),
-    too_large: t('This file is too large. The limit is 200 MB for audio and 1 MB for pictures.'),
+    too_large: t('This file is too large. The limit is {0} MB.', e.message.match(/(\d+) MB/)?.[1] ?? ''),
     mount_quota: t('This station has used up its mounts. The server administrator can allow more.'),
     last_mount: t('A station needs at least one mount.'),
     station_id: t('This short name is not possible. Use small letters, digits and hyphens.'),

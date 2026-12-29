@@ -86,7 +86,7 @@ func (l *ladder) feed(p *av.Packet, v *av.Video, a *av.Audio, now time.Time) {
 			r = l.start(p, v, a, heights)
 		}
 		if r == nil && len(heights) == 0 {
-			l.report("", 0)
+			l.reset() // or viewers would stay at a quality that stands still
 		}
 	}
 	if p.Video {
@@ -135,7 +135,7 @@ func (l *ladder) stop() {
 	}
 }
 
-// reset forgets all qualities, because the broadcast is over.
+// reset forgets all qualities, because the broadcast is over or none are wanted.
 func (l *ladder) reset() {
 	l.mu.Lock()
 	list := l.list

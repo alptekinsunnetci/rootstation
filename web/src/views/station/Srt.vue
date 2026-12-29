@@ -13,11 +13,11 @@ const pass = ref('')
 const address = computed(() => `srt://${props.host}:${props.s.connection!.srt_port}?streamid=${props.s.id}&passphrase=${pass.value}`)
 const { busy, error, run } = useAction()
 async function create() {
-  if (props.s.srt && !(await ask(t('Make a new SRT address?'), t('The old one stops working at once, and a running stream ends.'), t('Make new address')))) return
+  if (props.s.srt && !(await ask(t('Make a new SRT address?'), t('The old one stops working at once, and a stream that comes by SRT ends.'), t('Make new address')))) return
   if (await run(async () => (pass.value = (await api<{ passphrase: string }>('POST', path)).passphrase))) emit('changed')
 }
 async function off() {
-  if (!(await ask(t('Switch off SRT?'), t('Encoders can then only use the server and stream key above.'), t('Switch off')))) return
+  if (!(await ask(t('Switch off SRT?'), t('Encoders can then only use the server and stream key above. A stream that comes by SRT ends.'), t('Switch off')))) return
   if (await run(() => api('DELETE', path))) {
     pass.value = ''
     emit('changed')

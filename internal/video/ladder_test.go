@@ -93,6 +93,9 @@ func TestQualitiesFFmpeg(t *testing.T) {
 	// Without the setting there is nothing left of them.
 	r.apply(snapshot(nil))
 	r.wait("one quality", func() bool { return len(r.status().Qualities) == 0 && r.status().QualityKbps == 0 })
+	if code, _ := r.get(small); code != 404 {
+		t.Error("the playlist of a quality that is switched off is still served:", code)
+	}
 	x.stop()
 }
 

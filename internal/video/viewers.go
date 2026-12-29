@@ -187,6 +187,13 @@ func (s *Service) kickViewer(station, id string) bool {
 	return false
 }
 
+// sentAway reports whether the station has ended this session a moment ago.
+func (s *Service) sentAway(sid string) bool {
+	s.viewers.mu.Lock()
+	defer s.viewers.mu.Unlock()
+	return s.viewers.byKey[sid] != nil // the bare id, see kickViewer
+}
+
 // viewerInfo contains a full address. The panel decides who may see it.
 type viewerInfo struct {
 	ID      string `json:"id"`

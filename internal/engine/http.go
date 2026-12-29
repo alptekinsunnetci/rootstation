@@ -188,6 +188,9 @@ type recorder struct {
 	hijacked bool
 	quiet    bool // somebody else writes the access record
 	access   *events.Access
+
+	extend time.Duration // large downloads may go on for so long after each piece
+	next   time.Time
 }
 
 func (r *recorder) WriteHeader(c int) {
@@ -204,6 +207,12 @@ func (r *recorder) WriteHeader(c int) {
 func (r *recorder) Write(b []byte) (int, error) {
 	if r.status == 0 {
 		r.status = http.StatusOK
+	}
+	if r.extend > 0 {
+		if now := time.Now(); now.After(r.next) {
+			setTimes(r.ResponseWriter, r.extend)
+			r.next = now.Add(r.extend / 30)
+		}
 	}
 	n, err := r.ResponseWriter.Write(b)
 	r.bytes += int64(n)
@@ -234,6 +243,9 @@ func (e *Engine) publicHandler() http.Handler {
 		if d := e.snap.Load().TLS.PanelDomain; d != "" && requestHost(r) == d {
 			a.Service = events.ServicePanel
 			setTimes(w, panelTime)
+			if r.Method == http.MethodGet && (strings.HasSuffix(r.URL.Path, "/file") || strings.HasPrefix(r.URL.Path, "/api/v1/backups/download/")) {
+				rec.extend = panelTime
+			}
 			h.Del("Access-Control-Allow-Origin")
 			switch {
 			case isSecure(r) || len(e.tlsAddrs) == 0:

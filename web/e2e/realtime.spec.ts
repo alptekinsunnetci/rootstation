@@ -164,3 +164,39 @@ test('HLS takes over where WebRTC does not work', async ({ page }) => {
     cam.stop()
   }
 })
+
+test('a viewer who is sent away stays away, and a double click starts one player', async ({ page }) => {
+  const id = 'v-gonder'
+  const headers = { 'X-Requested-With': 'rsbs' }
+  const cam = camera(await addVideo(page, id, true, true))
+  try {
+    await offered(id)
+    const viewer = await page.context().newPage()
+    await viewer.goto(`${base}/${id}`)
+    await expect.poll(() => at(viewer), { timeout: 15_000 }).toBeGreaterThan(0)
+    expect(await way(viewer)).toBe('webrtc')
+    const list = await (await page.request.get(`/api/v1/stations/${id}/listeners`)).json()
+    const all = Array.isArray(list) ? list : list.listeners
+    expect(all).toHaveLength(1)
+    expect((await page.request.delete(`/api/v1/stations/${id}/listeners/${all[0].id}`, { headers })).ok()).toBe(true)
+    await expect(viewer.locator('#message')).toHaveText('İstasyon bu bağlantıyı sonlandırdı.', { timeout: 15_000 })
+    await viewer.waitForTimeout(6000)
+    await expect.poll(async () => (await (await page.request.get(`/api/v1/stations/${id}`)).json()).live.listeners).toBe(0)
+    await viewer.close()
+
+    const slow = await page.context().newPage()
+    await slow.addInitScript(() => delete (window as any).RTCPeerConnection)
+    await slow.route('**/player-assets/hls.js', async (r) => {
+      await new Promise((ok) => setTimeout(ok, 7000)) // longer than the player asks for the state
+      await r.continue()
+    })
+    await slow.goto(`${base}/${id}/player?autoplay=0`)
+    await slow.locator('#big').dblclick()
+    await slow.waitForTimeout(500)
+    if (await slow.locator('#big').isVisible()) await slow.locator('#big').click()
+    await expect.poll(() => at(slow), { timeout: 30_000 }).toBeGreaterThan(2)
+    await expect.poll(async () => (await (await page.request.get(`/api/v1/stations/${id}`)).json()).live.listeners, { timeout: 15_000 }).toBe(1)
+  } finally {
+    cam.stop()
+  }
+})
