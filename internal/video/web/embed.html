@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="{{.T.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{.Station.Name}}</title>
+<link rel="stylesheet" href="/video-assets/video.css">
+<style>:root{--accent:{{.Accent}};--on-accent:{{if .AccentLight}}#14161a{{else}}#fff{{end}}}html,body{margin:0;height:100%;background:#000}#video{height:100%;border-radius:0;aspect-ratio:auto}</style>
+</head>
+<body>
+{{template "player" .}}
+<script src="/video-assets/video.js"></script>
+</body>
+</html>

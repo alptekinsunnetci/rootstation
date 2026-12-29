@@ -268,6 +268,9 @@ func (e *Engine) logRequest(a events.Access, ip netip.Addr) {
 }
 
 func (e *Engine) route(w *recorder, r *http.Request) {
+	if r.Method != http.MethodOptions && e.routeVideo(w, r) {
+		return
+	}
 	switch r.Method {
 	case "SOURCE", http.MethodPut:
 		e.handleSource(w, r)

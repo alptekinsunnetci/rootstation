@@ -1,0 +1,131 @@
+import { expect, test, type Page } from '@playwright/test'
+import { spawn } from 'node:child_process'
+import { fits, shots, watch } from './helpers'
+
+const base = 'http://127.0.0.1:8000'
+
+/** camera sends a test picture with a clock, as OBS would, until the returned function is called. */
+function camera(key: string, size = '640x360', keyEvery = 60) {
+  // The top left corner shows the time in black and white stripes, see behind().
+  const bits = Array.from({ length: 16 }, (_, i) => `drawbox=x=${i * 20}:y=0:w=20:h=20:color=white:t=fill:enable='mod(floor((t*1000)/pow(2\\,${i}))\\,2)'`)
+  const p = spawn(
+    'ffmpeg',
+    ['-loglevel', 'error', '-re', '-f', 'lavfi', '-i', `testsrc2=size=${size}:rate=30,drawbox=x=0:y=0:w=320:h=20:color=black:t=fill,${bits.join(',')}`, '-re', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000'].concat(
+      ['-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-pix_fmt', 'yuv420p', '-g', String(keyEvery), '-b:v', '1500k', '-c:a', 'aac', '-b:a', '96k', '-f', 'flv', `rtmp://127.0.0.1:1935/live/${key}`],
+    ),
+    { stdio: ['ignore', 'ignore', 'inherit'] },
+  )
+  const from = Date.now()
+  return { from, stop: () => p.kill('SIGKILL') }
+}
+
+async function add(page: Page, id: string, low = true) {
+  const headers = { 'X-Requested-With': 'rsbs' }
+  await expect.poll(async () => (await (await page.request.get('/api/v1/overview')).json()).video_ready, { timeout: 15_000 }).toBe(true)
+  const r = await page.request.post('/api/v1/stations', { headers, data: { id, name: id, kind: 'video' } })
+  expect(r.status()).toBe(201)
+  const station = { name: id, metadata_charset: 'windows-1254', hls_enabled: true, player_accent: '#e0457b', player_background: '#16181d', video: { low_latency: low } }
+  expect((await page.request.put(`/api/v1/stations/${id}`, { headers, data: station })).status()).toBe(204)
+  await page.request.put(`/api/v1/stations/${id}/page`, { headers, data: { enabled: true, about: 'Deneme yayını', links: [], no_covers: false } })
+  await expect.poll(async () => (await (await page.request.get(`/api/v1/stations/${id}`)).json()).live?.state, { timeout: 15_000 }).toBe('idle')
+  return (await r.json()).stream_key as string
+}
+const onAir = (id: string) => expect.poll(async () => (await fetch(`${base}/${id}/live.m3u8`)).status, { timeout: 25_000 }).toBe(200)
+
+/** clock reads the time of the test picture in milliseconds, modulo 65,536. */
+const clock = (page: Page) =>
+  page.evaluate(() => {
+    const v = document.querySelector('video')!
+    const c = document.createElement('canvas')
+    ;[c.width, c.height] = [320, 20]
+    const g = c.getContext('2d', { willReadFrequently: true })!
+    g.drawImage(v, 0, 0, (320 * v.videoWidth) / 640, (20 * v.videoHeight) / 360, 0, 0, 320, 20)
+    let n = 0
+    for (let i = 0; i < 16; i++) if (g.getImageData(i * 20 + 10, 10, 1, 1).data[1]! > 128) n += 2 ** i
+    return n
+  })
+
+for (const low of [true, false]) {
+  test(`video plays with ${low ? 'low' : 'usual'} latency`, async ({ page }) => {
+    const id = low ? 'v-hizli' : 'v-normal'
+    const problems = watch(page)
+    const cam = camera(await add(page, id, low))
+    try {
+      await onAir(id)
+      await page.goto(`${base}/${id}`)
+      const v = () => page.evaluate(() => ({ at: document.querySelector('video')!.currentTime, w: document.querySelector('video')!.videoWidth }))
+      await expect.poll(async () => (await v()).at, { timeout: 20_000 }).toBeGreaterThan(0)
+      expect((await v()).w).toBe(640)
+      await page.waitForTimeout(8000) // the player settles
+      const [a, from] = [(await v()).at, Date.now()]
+      await page.waitForTimeout(12_000)
+      const played = (await v()).at - a
+      expect(Math.abs(played - (Date.now() - from) / 1000), 'plays without a gap').toBeLessThan(1)
+      // ffmpeg needs a moment to start, so the real delay is a little shorter.
+      const delays = []
+      for (let i = 0; i < 9; i++) {
+        const n = await clock(page)
+        delays.push(((((Date.now() - cam.from - n) % 65536) + 65536) % 65536) / 1000)
+        await page.waitForTimeout(210)
+      }
+      const delay = delays.sort((x, y) => x - y)[4]!
+      console.log(`${id}: ${delay.toFixed(2)} s behind the encoder`)
+      expect(delay).toBeLessThan(low ? 5 : 12)
+      await page.screenshot({ path: `${shots}/video-${id}.png` })
+      await page.setViewportSize({ width: 390, height: 844 })
+      await fits(page)
+      await page.screenshot({ path: `${shots}/video-${id}-telefon.png` })
+      expect(problems).toEqual([])
+    } finally {
+      cam.stop()
+    }
+  })
+}
+
+test('add a video station and connect an encoder', async ({ page }) => {
+  const problems = watch(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'İstasyon ekle' }).click()
+  await page.getByText('Görüntü ve ses, örneğin OBS’ten').click()
+  await page.getByLabel('Ad', { exact: true }).fill('Escape TV')
+  await page.getByLabel('Kısa ad').fill('v-panel')
+  await page.screenshot({ path: `${shots}/video-ekle.png` })
+  await page.getByRole('dialog').getByRole('button', { name: 'İstasyon ekle' }).click()
+  const key = (await page.getByRole('dialog').locator('code').textContent())!
+  expect(key).toMatch(/^v-panel_\w{20}$/)
+  await page.getByRole('button', { name: 'İstasyonu aç' }).click()
+  await expect(page.getByText('rtmp://127.0.0.1:1935/live')).toBeVisible()
+  await expect(page.getByText('Bağlı yayın programı yok.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Şarkılar' })).toHaveCount(0)
+  await page.waitForTimeout(4000) // the configuration arrives
+  let cam = camera('v-panel_yanlis')
+  await expect(page.getByText('Bir yayın programı yanlış yayın anahtarı kullandı.')).toBeVisible({ timeout: 20_000 })
+  cam = camera(key)
+  try {
+    await expect(page.getByText('640 × 360')).toBeVisible({ timeout: 25_000 })
+    await expect(page.locator('.lamp').first()).toHaveText('Yayında')
+    await expect(page.locator('dd', { hasText: '2 saniye' })).toBeVisible()
+    await page.waitForTimeout(6000)
+    await page.screenshot({ path: `${shots}/video-baglanti.png`, fullPage: true })
+    await fits(page)
+    const other = await page.context().newPage()
+    await other.goto(`${base}/v-panel/player`)
+    await page.getByRole('link', { name: 'İzleyiciler' }).click()
+    await expect(page.locator('tbody tr').first()).toBeVisible({ timeout: 25_000 })
+    await page.screenshot({ path: `${shots}/video-izleyiciler.png` })
+    await page.getByRole('link', { name: 'Ayarlar' }).last().click()
+    await expect(page.getByText('Düşük gecikme')).toBeVisible()
+    await page.screenshot({ path: `${shots}/video-ayarlar.png`, fullPage: true })
+    await page.goto('/')
+    await expect(page.getByText('Şu anda izleyen')).toBeVisible()
+    await page.screenshot({ path: `${shots}/video-istasyonlar.png` })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/stations/v-panel')
+    await expect(page.getByText('640 × 360')).toBeVisible()
+    await fits(page)
+    await page.screenshot({ path: `${shots}/video-baglanti-telefon.png`, fullPage: true })
+    expect(problems).toEqual([])
+  } finally {
+    cam.stop()
+  }
+})

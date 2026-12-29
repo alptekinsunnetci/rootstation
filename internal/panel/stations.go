@@ -62,6 +62,7 @@ type quotas struct {
 
 type station struct {
 	ID               string         `json:"id"`
+	Kind             string         `json:"kind"` // radio or video
 	ServerID         string         `json:"server_id"`
 	Name             string         `json:"name"`
 	Description      string         `json:"description"`
@@ -81,6 +82,8 @@ type station struct {
 	Mounts           []stationMount `json:"mounts"`
 	Backup           *backupFile    `json:"backup_file"`
 	Page             config.Page    `json:"page"`
+	Video            *config.Video  `json:"video,omitempty"` // settings of a video station
+	Live             *engineMount   `json:"live,omitempty"`  // of a video station
 
 	passwordHash, logo string
 }
@@ -93,7 +96,7 @@ func month(t time.Time) time.Time {
 // loadStations reads stations with everything that belongs to them. A nil id
 // list means all.
 func loadStations(ctx context.Context, q querier, ids []string) ([]*station, error) {
-	rows, err := q.Query(ctx, `SELECT s.id, server_id, name, description, genre, url, disabled, metadata_charset, hls_enabled, renditions,
+	rows, err := q.Query(ctx, `SELECT s.id, kind, video, server_id, name, description, genre, url, disabled, metadata_charset, hls_enabled, renditions,
 		max_listeners, max_mounts, max_bitrate_kbps, monthly_traffic_gb, player_accent, player_background, player_mount, logo,
 		page_enabled, page_about, page_links, page_no_covers, source_password_hash, coalesce(t.bytes, 0)
 		FROM stations s LEFT JOIN traffic_monthly t ON t.station_id = s.id AND t.month = $2
@@ -104,9 +107,12 @@ func loadStations(ctx context.Context, q querier, ids []string) ([]*station, err
 	byID := map[string]*station{}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (*station, error) {
 		s := &station{Mounts: []stationMount{}}
-		err := r.Scan(&s.ID, &s.ServerID, &s.Name, &s.Description, &s.Genre, &s.URL, &s.Disabled, &s.Charset, &s.HLS, &s.Renditions,
+		err := r.Scan(&s.ID, &s.Kind, &s.Video, &s.ServerID, &s.Name, &s.Description, &s.Genre, &s.URL, &s.Disabled, &s.Charset, &s.HLS, &s.Renditions,
 			&s.Quotas.MaxListeners, &s.Quotas.MaxMounts, &s.Quotas.MaxBitrateKbps, &s.Quotas.MonthlyTrafficGB,
 			&s.PlayerAccent, &s.PlayerBackground, &s.PlayerMount, &s.logo, &s.Page.Enabled, &s.Page.About, &s.Page.Links, &s.Page.NoCovers, &s.passwordHash, &s.TrafficBytes)
+		if s.Kind != config.KindVideo {
+			s.Video = nil
+		}
 		s.HasLogo = s.logo != ""
 		s.OverQuota = s.Quotas.MonthlyTrafficGB > 0 && s.TrafficBytes >= int64(s.Quotas.MonthlyTrafficGB)*1e9
 		byID[s.ID] = s
@@ -174,8 +180,9 @@ func (s *station) variant(m *stationMount) *backupVariant {
 	return nil
 }
 
-// buildSnapshot turns the database into the engine's configuration. It fails
-// if the result would not be valid, so callers can undo a bad change.
+// buildSnapshot turns the database into the configuration of the engine and
+// the video service, see engineSnapshot and videoSnapshot. It fails if the
+// result would not be valid, so callers can undo a bad change.
 func (s *Server) buildSnapshot(ctx context.Context, q querier) (*config.Snapshot, error) {
 	set, err := loadSettings(ctx, q)
 	if err != nil {
@@ -186,6 +193,7 @@ func (s *Server) buildSnapshot(ctx context.Context, q querier) (*config.Snapshot
 		MaxListeners: set.Limits.MaxListeners, MaxListenersPerIP: set.Limits.MaxListenersPerIP, PublicStatus: &pub,
 		StatusHidesListener: set.Limits.HideListeners, AccessLogDays: float64(set.Retention.IPDays),
 		Archive5651: set.Law5651.Enabled, LogHLSRequests: set.Law5651.Enabled && set.Law5651.PerRequestHLS,
+		MaxViewers: set.Limits.MaxViewers, VideoMbps: set.Limits.VideoMbps,
 	}}
 	rows, err := q.Query(ctx, `SELECT prefix, expires_at FROM ip_blocks WHERE expires_at > now() ORDER BY id`)
 	if err != nil {
@@ -209,6 +217,10 @@ func (s *Server) buildSnapshot(ctx context.Context, q querier) (*config.Snapshot
 			SourcePasswordHash: st.passwordHash, MetadataCharset: st.Charset, MaxListeners: st.Quotas.MaxListeners,
 			MaxBitrateKbps: st.Quotas.MaxBitrateKbps, DisableHLS: !st.HLS, Renditions: st.Renditions, NoNewListeners: st.OverQuota,
 			Player: config.Player{Accent: st.PlayerAccent, Background: st.PlayerBackground, Mount: st.PlayerMount, Logo: st.logo},
+		}
+		if st.Kind == config.KindVideo {
+			c.Kind, c.Video = st.Kind, st.Video
+			c.DisableHLS, c.Renditions, c.Player.Mount = false, nil, "" // of radio only
 		}
 		if st.Page.Enabled { // engines of an older version do not know it
 			c.Page = st.Page
@@ -277,6 +289,15 @@ func (c *call) change(action string, f func(tx pgx.Tx, s *station) (detail any, 
 }
 
 func (c *call) attachLive(list ...*station) {
+	if st := c.S.videoStatus(); st != nil {
+		for i, m := range st.Mounts {
+			for _, s := range list {
+				if s.ID == m.Station {
+					s.Live = &st.Mounts[i]
+				}
+			}
+		}
+	}
 	st := c.S.live.Load()
 	if st == nil {
 		return
@@ -295,6 +316,9 @@ func (c *call) attachLive(list ...*station) {
 		}
 	}
 	for _, s := range list {
+		if s.Kind == config.KindVideo {
+			continue
+		}
 		for i := range s.Mounts {
 			s.Mounts[i].Live = live[s.ID+"/"+s.Mounts[i].Name]
 		}
@@ -345,13 +369,16 @@ type connection struct {
 	TLS       bool   `json:"tls"`
 	PlainPort int    `json:"plain_port"`
 	PublicURL string `json:"public_url"`
+	RTMPPort  int    `json:"rtmp_port"` // for encoders of video that do not use TLS
 }
+
+const rtmpPort = 1935
 
 func connectionInfo(set *settings) connection {
 	if d := set.TLS.StreamDomain; d != "" {
-		return connection{Host: d, Port: 443, TLS: true, PlainPort: 8000, PublicURL: "https://" + d}
+		return connection{Host: d, Port: 443, TLS: true, PlainPort: 8000, PublicURL: "https://" + d, RTMPPort: rtmpPort}
 	}
-	return connection{Host: "", Port: 8000, PlainPort: 8000}
+	return connection{Host: "", Port: 8000, PlainPort: 8000, RTMPPort: rtmpPort}
 }
 
 func newStationPassword() (plain, hash string, err error) {
@@ -363,6 +390,7 @@ func newStationPassword() (plain, hash string, err error) {
 func (c *call) stationCreate() error {
 	var in struct {
 		ID     string  `json:"id"`
+		Kind   string  `json:"kind"` // empty: radio
 		Name   string  `json:"name"`
 		Owners []int64 `json:"owners"`
 		Quotas *quotas `json:"quotas"`
@@ -377,6 +405,18 @@ func (c *call) stationCreate() error {
 		in.Name = in.ID
 	}
 	q := quotas{MaxMounts: 2, MaxBitrateKbps: 320}
+	switch in.Kind {
+	case "":
+		in.Kind = radioKind
+	case radioKind:
+	case config.KindVideo:
+		q = quotas{MaxMounts: 1, MaxBitrateKbps: defaultVideoKbps}
+		if err := c.S.videoReady(); err != nil {
+			return err
+		}
+	default:
+		return invalid("unknown kind %q", in.Kind)
+	}
 	if in.Quotas != nil {
 		q = *in.Quotas
 	}
@@ -391,12 +431,14 @@ func (c *call) stationCreate() error {
 		} else if used {
 			return fail(http.StatusConflict, "station_id_used", "a deleted station had this id; its reports and records would belong to the new one")
 		}
-		if _, err := tx.Exec(c.ctx(), `INSERT INTO stations (id, server_id, name, source_password_hash, max_listeners, max_mounts, max_bitrate_kbps, monthly_traffic_gb)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, in.ID, c.S.cfg.ServerID, in.Name, hash, q.MaxListeners, q.MaxMounts, q.MaxBitrateKbps, q.MonthlyTrafficGB); err != nil {
+		if _, err := tx.Exec(c.ctx(), `INSERT INTO stations (id, server_id, name, source_password_hash, max_listeners, max_mounts, max_bitrate_kbps, monthly_traffic_gb, kind)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, in.ID, c.S.cfg.ServerID, in.Name, hash, q.MaxListeners, q.MaxMounts, q.MaxBitrateKbps, q.MonthlyTrafficGB, in.Kind); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(c.ctx(), `INSERT INTO mounts (station_id, name, alias) VALUES ($1, 'canli', $1)`, in.ID); err != nil {
-			return err
+		if in.Kind == radioKind {
+			if _, err := tx.Exec(c.ctx(), `INSERT INTO mounts (station_id, name, alias) VALUES ($1, 'canli', $1)`, in.ID); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(c.ctx(), `INSERT INTO station_owners (station_id, user_id) SELECT $1, unnest($2::bigint[])`, in.ID, in.Owners); err != nil {
 			return err
@@ -404,14 +446,24 @@ func (c *call) stationCreate() error {
 		if _, err := c.S.buildSnapshot(c.ctx(), tx); err != nil {
 			return invalid("%v", err)
 		}
-		return c.audit(tx, "station_created", in.ID, map[string]any{"name": in.Name, "quotas": q})
+		return c.audit(tx, "station_created", in.ID, map[string]any{"name": in.Name, "kind": in.Kind, "quotas": q})
 	})
 	if err != nil {
 		return err
 	}
 	c.S.changed()
 	c.W.WriteHeader(http.StatusCreated)
-	return c.json(map[string]string{"id": in.ID, "source_password": pw}) // the only time it is shown
+	out := passwordAnswer(in.ID, in.Kind, pw)
+	out["id"] = in.ID
+	return c.json(out)
+}
+
+// passwordAnswer shows a new password, the only time that this happens.
+func passwordAnswer(id, kind, pw string) map[string]string {
+	if kind == config.KindVideo {
+		return map[string]string{"stream_key": streamKey(id, pw)}
+	}
+	return map[string]string{"source_password": pw}
 }
 
 func (c *call) stationUpdate() error {
@@ -425,6 +477,8 @@ func (c *call) stationUpdate() error {
 		PlayerAccent     string `json:"player_accent"`
 		PlayerBackground string `json:"player_background"`
 		PlayerMount      string `json:"player_mount"`
+
+		Video *config.Video `json:"video,omitempty"` // only of video stations; missing: unchanged
 	}
 	if err := c.read(&in); err != nil {
 		return err
@@ -438,6 +492,11 @@ func (c *call) stationUpdate() error {
 	err := c.change("station_updated", func(tx pgx.Tx, s *station) (any, error) {
 		if in.PlayerMount != "" && !slices.ContainsFunc(s.Mounts, func(m stationMount) bool { return m.Name == in.PlayerMount }) {
 			return nil, invalid("unknown mount %q", in.PlayerMount)
+		}
+		if s.Kind == config.KindVideo && in.Video != nil {
+			if _, err := tx.Exec(c.ctx(), `UPDATE stations SET video = $2 WHERE id = $1`, s.ID, in.Video); err != nil {
+				return nil, err
+			}
 		}
 		_, err := tx.Exec(c.ctx(), `UPDATE stations SET name = $2, description = $3, genre = $4, url = $5, metadata_charset = $6, hls_enabled = $7,
 			player_accent = $8, player_background = $9, player_mount = $10 WHERE id = $1`,
@@ -513,14 +572,16 @@ func (c *call) stationPassword() error {
 	if err != nil {
 		return err
 	}
+	var out map[string]string
 	err = c.change("source_password_reset", func(tx pgx.Tx, s *station) (any, error) {
+		out = passwordAnswer(s.ID, s.Kind, pw)
 		_, err := tx.Exec(c.ctx(), `UPDATE stations SET source_password_hash = $2 WHERE id = $1`, s.ID, hash)
 		return nil, err
 	})
 	if err != nil {
 		return err
 	}
-	return c.json(map[string]string{"source_password": pw})
+	return c.json(out)
 }
 
 type mountInput struct {
@@ -540,6 +601,9 @@ func (c *call) mountCreate() error {
 		return err
 	}
 	err := c.change("mount_created", func(tx pgx.Tx, s *station) (any, error) {
+		if err := s.radio(); err != nil {
+			return nil, err
+		}
 		if len(s.Mounts) >= s.Quotas.MaxMounts {
 			return nil, fail(http.StatusConflict, "mount_quota", "the station has used up its mounts")
 		}
@@ -608,7 +672,13 @@ func (c *call) sourceKick() error {
 	if !config.ValidMountName(m) {
 		return errNotFound
 	}
-	if err := c.S.engine.do(c.ctx(), "DELETE", "/v1/sources/"+s.ID+"/"+m, nil, nil); err != nil {
+	server := c.S.engine
+	if s.Kind == config.KindVideo {
+		if server = c.S.video; server == nil {
+			return errNotFound
+		}
+	}
+	if err := server.do(c.ctx(), "DELETE", "/v1/sources/"+s.ID+"/"+m, nil, nil); err != nil {
 		return err
 	}
 	if err := c.audit(c.S.db, "source_disconnected", s.ID, map[string]string{"mount": m}); err != nil {
@@ -707,6 +777,10 @@ func (c *call) overview() error {
 		out["engine"] = map[string]any{"version": live.Version, "started": live.Started, "listeners": live.Listeners + c.S.edgeListeners(), "memory_bytes": live.Memory,
 			"events_dropped": live.EventsDropped, "event_write_failures": live.WriteFailures}
 	}
+	if v := c.S.videoStatus(); c.User.admin() && v != nil {
+		out["video"] = map[string]any{"version": v.Version, "started": v.Started, "listeners": v.Listeners, "memory_bytes": v.Memory, "mbps": v.Mbps}
+	}
+	out["video_ready"] = c.S.videoReady() == nil
 	return c.json(out)
 }
 
@@ -718,6 +792,17 @@ func (c *call) system() error {
 		out["engine_version"] = st.Version
 		out["geo_built"], out["access_backlog_bytes"], out["stats_backlog_bytes"] = st.GeoBuilt, st.AccessBacklog, st.StatsBacklog
 		out["events_dropped"], out["event_write_failures"] = st.EventsDropped, st.WriteFailures
+		out["video_port_error"] = st.VideoError
+	}
+	if out["video_installed"] = c.S.video != nil; c.S.video != nil {
+		out["video_error"] = c.S.videoErr.Load()
+		if st := c.S.videoLive.Load(); st != nil {
+			out["video_version"] = st.Version
+			if e := c.S.live.Load(); e != nil { // the page shows the sum
+				out["access_backlog_bytes"], out["stats_backlog_bytes"] = e.AccessBacklog+st.AccessBacklog, e.StatsBacklog+st.StatsBacklog
+				out["events_dropped"], out["event_write_failures"] = e.EventsDropped+st.EventsDropped, e.WriteFailures+st.WriteFailures
+			}
+		}
 	}
 	out["archive_installed"], out["archive_warnings"] = c.S.cfg.ArchiveURL != "", []string{}
 	if w := c.S.archiveWarn.Load(); w != nil {

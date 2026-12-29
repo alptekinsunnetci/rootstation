@@ -38,8 +38,8 @@ type bufioReader = bufio.Reader
 
 // Names of the services that read event records.
 const (
-	ConsumerPanel   = "panel"
-	ConsumerArchive = "archive5651"
+	ConsumerPanel   = events.ConsumerPanel
+	ConsumerArchive = events.ConsumerArchive
 )
 
 const chunkDuration = 500 * time.Millisecond
@@ -71,6 +71,7 @@ type Engine struct {
 	running      bool // this and the next two are guarded by applyMu
 	clusterOpen  bool
 	clusterAddrs []net.Addr
+	video        video
 
 	applyMu sync.Mutex
 	snap    atomic.Pointer[config.Snapshot]
@@ -174,6 +175,7 @@ func New(cfg *config.Engine) (*Engine, error) {
 		return nil, err
 	}
 	e.panel = e.newPanelProxy()
+	e.video.init(e)
 	e.hls.byID = map[string]*hlsSession{}
 	if len(cfg.TLS.Listen) > 0 {
 		if e.certs, err = newCertManager(cfg); err != nil {
@@ -227,7 +229,7 @@ func (e *Engine) Apply(s *config.Snapshot) error {
 	seen := map[*mount]bool{}
 	for i := range s.Stations {
 		sc := &s.Stations[i]
-		if sc.Disabled {
+		if sc.Disabled || sc.IsVideo() { // the video service has those
 			continue
 		}
 		st := e.stations[sc.ID]
@@ -267,6 +269,7 @@ func (e *Engine) Apply(s *config.Snapshot) error {
 	e.order.Store(&order)
 	e.snap.Store(s)
 	e.applyCluster(s)
+	e.applyVideo(s)
 	if e.certs != nil {
 		e.certs.manage(s.TLS)
 	}
@@ -293,7 +296,7 @@ func (e *Engine) Apply(s *config.Snapshot) error {
 
 func hasStation(s *config.Snapshot, id string) bool {
 	for i := range s.Stations {
-		if s.Stations[i].ID == id && !s.Stations[i].Disabled {
+		if s.Stations[i].ID == id && !s.Stations[i].Disabled && !s.Stations[i].IsVideo() {
 			return true
 		}
 	}
@@ -409,7 +412,7 @@ func (e *Engine) Start() error {
 				e.addrs = append(e.addrs, ln.Addr())
 			}
 			e.serve(&listener{Listener: ln, tls: tc, proxies: e.cfg.Senders, max: int64(e.cfg.MaxConnections), open: &e.metrics.connections, refused: &e.metrics.refused,
-				perIP: e.cfg.MaxPerAddress, ips: &e.metrics.addresses, exempt: e.cfg.Trusted}, h)
+				perIP: e.cfg.MaxPerAddress, ips: &e.metrics.addresses, exempt: e.cfg.Trusted, rtmp: e.passVideo}, h)
 		}
 		return nil
 	}
@@ -428,6 +431,7 @@ func (e *Engine) Start() error {
 	e.applyMu.Lock()
 	e.running = true
 	e.applyCluster(e.snap.Load())
+	e.applyVideo(e.snap.Load())
 	e.applyMu.Unlock()
 	if e.cfg.Edge {
 		go e.reportLoop()
@@ -529,6 +533,7 @@ func (e *Engine) Close() {
 	if e.certs != nil {
 		e.certs.close()
 	}
+	e.video.close()
 	e.applyMu.Lock()
 	for _, st := range e.stations {
 		for _, m := range st.mounts {

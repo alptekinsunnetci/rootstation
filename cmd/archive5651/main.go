@@ -76,7 +76,7 @@ func serve(addr string) error {
 		return errors.New("ARCHIVE_TOKEN is not set")
 	}
 	s, err := archive.NewService(archive.Config{
-		Dir: env("ARCHIVE_DIR", "/data"), Key: key, Location: loc, Socket: env("ENGINE_SOCKET", "/run/rootstation/engine.sock"),
+		Dir: env("ARCHIVE_DIR", "/data"), Key: key, Location: loc, Socket: env("ENGINE_SOCKET", "/run/rootstation/engine.sock"), Video: env("VIDEO_SOCKET", ""),
 		NTPServer: env("NTP_SERVER", "pool.ntp.org"), Token: token, Roots: roots,
 	})
 	if err != nil {

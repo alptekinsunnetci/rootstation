@@ -23,6 +23,8 @@ type limitSettings struct {
 	MaxListenersPerIP int  `json:"max_listeners_per_ip"`
 	PublicStatus      bool `json:"public_status"`
 	HideListeners     bool `json:"hide_listeners"`
+	MaxViewers        int  `json:"max_viewers"` // of all video stations together
+	VideoMbps         int  `json:"video_mbps"`  // radio shares the line with video; 0: no limit
 }
 
 type retentionSettings struct {
@@ -79,7 +81,7 @@ type settings struct {
 func defaultSettings() *settings {
 	return &settings{
 		General:   generalSettings{Timezone: "Europe/Istanbul"},
-		Limits:    limitSettings{MaxListenersPerIP: 100, PublicStatus: true},
+		Limits:    limitSettings{MaxListenersPerIP: 100, PublicStatus: true, VideoMbps: 500},
 		Retention: retentionSettings{IPDays: 7, SessionDays: 90, AuditDays: 365, MinGroup: 10},
 		Law5651:   lawSettings{RetentionDays: 365},
 		Home:      homeSettings{HTML: defaultHome},
@@ -96,7 +98,7 @@ func (s *settings) validate() error {
 	if _, err := time.LoadLocation(s.General.Timezone); err != nil || s.General.Timezone == "" {
 		return invalid("unknown time zone")
 	}
-	if s.Limits.MaxListeners < 0 || s.Limits.MaxListenersPerIP < 0 {
+	if s.Limits.MaxListeners < 0 || s.Limits.MaxListenersPerIP < 0 || s.Limits.MaxViewers < 0 || s.Limits.VideoMbps < 0 {
 		return invalid("limits must not be negative")
 	}
 	if r.IPDays < 1 || r.IPDays > 90 || r.SessionDays < 1 || r.SessionDays > 730 || r.AuditDays < 30 || r.AuditDays > 3650 || r.MinGroup < 2 || r.MinGroup > 1000 {

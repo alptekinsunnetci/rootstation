@@ -12,6 +12,10 @@ interface System {
   engine_version?: string
   server_id: string
   engine_error: string | null
+  video_installed: boolean
+  video_version?: string
+  video_error?: string | null
+  video_port_error?: string | null
   sync_error: string | null
   stats_enabled: boolean
   stats_error: string | null
@@ -55,6 +59,8 @@ const geo = computed(() => Object.entries(s.value?.geo_built ?? {}))
     <template v-if="s">
       <p v-if="s.engine_error" class="note bad">{{ t('Streaming engine not reachable: {0}', s.engine_error) }}</p>
       <p v-if="s.sync_error" class="note bad">{{ t('Settings could not be sent to the engine: {0}', s.sync_error) }}</p>
+      <p v-if="s.video_error" class="note bad">{{ t('The video service does not work: {0}', s.video_error) }}</p>
+      <p v-if="s.video_port_error" class="note bad">{{ t('Encoders of video cannot connect, because the port could not be opened: {0}', s.video_port_error) }}</p>
       <p v-if="s.stats_error" class="note warn">{{ t('Statistics are waiting on the engine’s disk: {0}', s.stats_error) }}</p>
       <p v-if="s.events_dropped || s.event_write_failures" class="note bad">{{ t('Records were lost because the engine’s disk is full or too slow: {0} not accepted, {1} failed attempts to write.', num(s.events_dropped ?? 0), num(s.event_write_failures ?? 0)) }}</p>
       <p v-for="w in s.archive_warnings" :key="w" class="note warn">{{ archiveWarning(w) }}</p>
@@ -93,6 +99,7 @@ const geo = computed(() => Object.entries(s.value?.geo_built ?? {}))
         <table>
           <tbody>
             <tr><th>{{ t('Version') }}</th><td>{{ s.version || '–' }} ({{ s.server_id }})<small v-if="s.engine_version && s.engine_version !== s.version"> · {{ t('streaming engine: {0}', s.engine_version) }}</small></td></tr>
+            <tr v-if="s.video_installed"><th>{{ t('Video') }}</th><td><span class="badge" :class="s.video_error ? 'bad' : 'good'">{{ s.video_error ? t('Not reachable') : t('Working') }}</span><small v-if="s.video_version && s.video_version !== s.version"> · {{ s.video_version }}</small></td></tr>
             <tr><th>{{ t('Statistics') }}</th><td><span class="badge" :class="{ good: s.stats_enabled && !s.stats_error, warn: s.stats_error }">{{ !s.stats_enabled ? t('Off') : s.stats_error ? t('Waiting') : t('Working') }}</span><small v-if="s.stats_backlog_bytes !== undefined"> · {{ t('{0} on the engine’s disk', bytes(s.stats_backlog_bytes + (s.access_backlog_bytes ?? 0))) }}</small></td></tr>
             <tr>
               <th>{{ t('Last automatic deletion') }}</th>

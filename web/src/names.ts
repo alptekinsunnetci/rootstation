@@ -22,11 +22,29 @@ export function archiveWarning(code: string): string {
     timestamp_failed: t('The timestamp service refused or did not answer. The file waits and is sent again automatically.'),
     timestamp_untrusted: t('The provider of the timestamps is not known here. Add its root certificate to deploy/tsa-ca.pem, so that the check can confirm them.'),
     engine_unreachable: t('The archive has had no contact with the engine for more than 5 minutes.'),
+    video_unreachable: t('The archive has had no contact with the video service for more than 5 minutes. That service keeps its records meanwhile.'),
     edge_unreachable: t('The archive cannot reach one of the other servers. That server keeps its records meanwhile.'),
     write_failed: t('Records cannot be written to the archive disk. The engine keeps them; check the free space.'),
     clock_off: t('The server clock is wrong by more than one second. Check time synchronisation (NTP).'),
     clock_unchecked: t('The server clock could not be compared with a time server.'),
     file_missing: t('A file of the archive is missing or damaged. Run the check below.'),
+  }
+  return texts[code] ?? code
+}
+
+/** videoProblem explains why the last encoder of a video station was refused or cut off. */
+export function videoProblem(code: string, limit: number): string {
+  const texts: Record<string, string> = {
+    wrong_key: t('An encoder used a wrong stream key.'),
+    blocked: t('Too many wrong keys came from the address of an encoder. It can try again in some minutes.'),
+    busy: t('The server was too busy to check the key.'),
+    quota: t('The traffic of this month is used up.'),
+    codec: t('The encoder does not send H.264 and AAC. Choose them in its settings.'),
+    keyframes: t('No keyframe came for 20 seconds. Set the keyframe interval to 2 seconds in the encoder.'),
+    bitrate: t('The bit rate was above the limit of {0} kbps. Choose a lower one in the encoder.', limit || 50000),
+    damaged: t('The data of the encoder were damaged.'),
+    timeout: t('The encoder stopped sending. Check its line to the internet.'),
+    no_pictures: t('The encoder sent no pictures.'),
   }
   return texts[code] ?? code
 }

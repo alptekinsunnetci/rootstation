@@ -31,6 +31,7 @@ type Config struct {
 	Listen       string
 	DatabaseURL  string
 	EngineSocket string
+	VideoSocket  string // empty: the video service is not installed
 	DataDir      string // encryption key
 	MediaDir     string // shared with engine and media
 	MediaURL     string
@@ -74,7 +75,7 @@ func envOr(k, def string) string {
 func FromEnv() Config {
 	return Config{
 		Listen: envOr("PANEL_LISTEN", ":8080"), DatabaseURL: envOr("DATABASE_URL", ""),
-		EngineSocket: envOr("ENGINE_SOCKET", "/run/rootstation/engine.sock"), DataDir: envOr("DATA_DIR", "/var/lib/rootstation-panel"),
+		EngineSocket: envOr("ENGINE_SOCKET", "/run/rootstation/engine.sock"), VideoSocket: envOr("VIDEO_SOCKET", ""), DataDir: envOr("DATA_DIR", "/var/lib/rootstation-panel"),
 		MediaDir: envOr("MEDIA_DIR", "/var/lib/rootstation-media"), MediaURL: envOr("MEDIA_URL", "http://media:8090"), BackupDir: envOr("BACKUP_FILES", "/backups"),
 		ClickHouse: envOr("CLICKHOUSE_URL", ""), GeoURL: envOr("MAXMIND_URL", "https://download.maxmind.com"),
 		ArchiveURL: strings.TrimSuffix(envOr("ARCHIVE_URL", ""), "/"), ArchiveToken: envOr("ARCHIVE_TOKEN", ""),
@@ -110,6 +111,10 @@ type Server struct {
 	live        atomic.Pointer[engineStatus]
 	liveErr     atomic.Pointer[string]
 	syncErr     atomic.Pointer[string]
+	video       *engineClient // nil when it is not installed
+	videoNow    chan struct{}
+	videoLive   atomic.Pointer[engineStatus]
+	videoErr    atomic.Pointer[string]
 	setupMu     sync.Mutex
 
 	rollMu  sync.RWMutex // locked while detailed sessions become totals
@@ -137,7 +142,10 @@ func New(ctx context.Context, cfg Config, web fs.FS) (*Server, error) {
 	}
 	s := &Server{cfg: cfg, db: db, box: b, engine: newEngineClient(cfg.EngineSocket), verifier: auth.NewVerifier(),
 		logins: auth.NewGuard(auth.Limits{Pair: 10, Address: 30, Account: 50, Window: 15 * time.Minute}),
-		codes:  auth.NewGuard(auth.Limits{Pair: 5, Address: 10, Account: 10, Window: 15 * time.Minute}), web: web, syncNow: make(chan struct{}, 1), edgesNow: make(chan struct{}, 1), filesNow: make(chan struct{}, 1), conversions: map[string][]time.Time{}, geoNow: make(chan struct{}, 1), archiveNow: make(chan struct{}, 1)}
+		codes:  auth.NewGuard(auth.Limits{Pair: 5, Address: 10, Account: 10, Window: 15 * time.Minute}), web: web, syncNow: make(chan struct{}, 1), edgesNow: make(chan struct{}, 1), filesNow: make(chan struct{}, 1), conversions: map[string][]time.Time{}, geoNow: make(chan struct{}, 1), archiveNow: make(chan struct{}, 1), videoNow: make(chan struct{}, 1)}
+	if cfg.VideoSocket != "" {
+		s.video = newEngineClient(cfg.VideoSocket)
+	}
 	s.logins.Remember(filepath.Join(cfg.DataDir, "known-logins.json"), b.hash)
 	s.codes.Remember(filepath.Join(cfg.DataDir, "known-codes.json"), b.hash)
 	if cfg.ClickHouse != "" {
@@ -165,6 +173,9 @@ func (s *Server) Run(ctx context.Context) error {
 	wg.Go(func() { s.housekeeping(ctx) })
 	wg.Go(func() { s.geoLoop(ctx) })
 	wg.Go(func() { s.archiveLoop(ctx) })
+	if s.video != nil {
+		wg.Go(func() { s.videoLoop(ctx) })
+	}
 	if s.stats != nil {
 		wg.Go(func() { s.statsLoop(ctx) })
 	}
@@ -188,6 +199,7 @@ func (s *Server) Run(ctx context.Context) error {
 func (s *Server) changed() {
 	poke(s.syncNow)
 	poke(s.edgesNow)
+	poke(s.videoNow)
 }
 
 func poke(ch chan struct{}) {

@@ -68,6 +68,12 @@ BUTT, Mixxx, Liquidsoap, AzuraCast ve rootStation için ayrıntılar: [docs/enco
 - **HTTPS kendiliğinden gelir.** Let’s Encrypt sertifikaları alınır ve yayın kesilmeden yenilenir.
 - **Birden çok sunucu.** Kenar sunucular dinleyicileri paylaşır. Biri durursa dinleyicileri diğerine geçer.
 
+**Video**
+
+- **Radyo veya video:** İstasyon eklenirken seçilir. Video istasyonu OBS Studio gibi programlardan H.264 ve AAC yayını RTMP ile,
+  HTTPS portundan şifreli (RTMPS) olarak alır; düşük gecikmeli HLS ile dağıtır.
+- **Ayrı servis:** Videoda ne olursa olsun radyo yayınları sürer.
+
 **İstasyonlar ve dinleyicileri için**
 
 - **Web player:** Her istasyona verilir, siteye yapıştırılmaya hazırdır.
@@ -159,6 +165,7 @@ arm64 donanım (imajlar öykünücüde açılıyor), farklı veri merkezlerindek
 |---|---|
 | [Kurulum](docs/install.md) (İngilizce) | Gerekenler, ilk açılış, güncelleme, kaldırma |
 | [Yayın programları](docs/encoders.md) (İngilizce) | BUTT, Mixxx, Liquidsoap, AzuraCast, rootStation |
+| [Video istasyonları](docs/video.md) (İngilizce) | OBS Studio ayarları, gecikme, bant genişliği |
 | [İşletme](docs/operations.md) (İngilizce) | Yedekleme ve geri yükleme, ayarlar, izleme, çok dinleyici |
 | [Birden çok sunucu](docs/cluster.md) (İngilizce) | Ana ve kenar sunucular |
 | [API](docs/api.md) (İngilizce) | Kendi programların için |

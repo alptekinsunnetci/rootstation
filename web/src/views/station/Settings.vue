@@ -3,6 +3,7 @@ import { reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, isAdmin } from '../../api'
 import { t } from '../../i18n'
+import { isVideo } from '../../station'
 import type { Station } from '../../types'
 import { ask, useAction } from '../../ui'
 
@@ -11,7 +12,8 @@ const emit = defineEmits<{ changed: [] }>()
 const router = useRouter()
 const base = `/stations/${props.s.id}`
 const { name, description, genre, url, metadata_charset, hls_enabled, player_accent, player_background, player_mount } = props.s
-const f = reactive({ name, description, genre, url, metadata_charset, hls_enabled, player_accent, player_background, player_mount })
+const f = reactive({ name, description, genre, url, metadata_charset, hls_enabled, player_accent, player_background, player_mount, video: props.s.video && { low_latency: !!props.s.video.low_latency } })
+const video = isVideo(props.s)
 const extra = [48, 64, 96, 128, 192] // the media service knows these
 const a = reactive({ disabled: props.s.disabled, renditions: [...props.s.renditions], quotas: { ...props.s.quotas } })
 const { busy, error, run } = useAction()
@@ -41,7 +43,10 @@ async function remove() {
       <label class="field">{{ t('Description') }}<textarea v-model="f.description" rows="2" maxlength="500"></textarea></label>
       <label class="field">{{ t('Genre') }}<input v-model="f.genre" maxlength="100" /></label>
       <label class="field">{{ t('Web site') }}<input v-model="f.url" type="url" placeholder="https://" maxlength="300" /></label>
-      <label class="field"
+      <label v-if="f.video" class="check switch"
+        ><input v-model="f.video.low_latency" type="checkbox" /><span>{{ t('Low latency') }}<br /><small>{{ t('Viewers are about 2 to 4 seconds behind, without it 4 to 10. Turn it off if the encoder or the viewers have a poor line.') }}</small></span></label
+      >
+      <label v-if="!video" class="field"
         >{{ t('Character set of song titles') }}
         <select v-model="f.metadata_charset">
           <option value="windows-1254">{{ t('Turkish (Windows-1254)') }}</option>
@@ -49,7 +54,7 @@ async function remove() {
         </select>
         <small>{{ t('Only used when an encoder does not send UTF-8.') }}</small></label
       >
-      <label class="check switch"
+      <label v-if="!video" class="check switch"
         ><input v-model="f.hls_enabled" type="checkbox" /><span>{{ t('Offer HLS') }}<br /><small>{{ t('Listeners are 15 to 20 seconds behind, but keep listening when their network changes.') }}</small></span></label
       >
       <h3>{{ t('Player') }}</h3>
@@ -80,11 +85,11 @@ async function remove() {
       </section>
       <form v-if="isAdmin()" class="card stack" @submit.prevent="saveAdmin">
         <h2>{{ t('Limits (administrator)') }}</h2>
-        <label class="field">{{ t('Most listeners (0 = no limit)') }}<input v-model.number="a.quotas.max_listeners" type="number" min="0" required /></label>
+        <label class="field">{{ video ? t('Most viewers (0 = no limit)') : t('Most listeners (0 = no limit)') }}<input v-model.number="a.quotas.max_listeners" type="number" min="0" required /></label>
         <label class="field">{{ t('Traffic per month in GB (0 = no limit)') }}<input v-model.number="a.quotas.monthly_traffic_gb" type="number" min="0" required /></label>
-        <label class="field">{{ t('Highest bit rate in kbps (0 = no limit)') }}<input v-model.number="a.quotas.max_bitrate_kbps" type="number" min="0" required /></label>
-        <label class="field">{{ t('Number of mounts') }}<input v-model.number="a.quotas.max_mounts" type="number" min="1" required /></label>
-        <fieldset class="field">
+        <label class="field">{{ video ? t('Highest bit rate in kbps (0 = 50,000)') : t('Highest bit rate in kbps (0 = no limit)') }}<input v-model.number="a.quotas.max_bitrate_kbps" type="number" min="0" required /></label>
+        <label v-if="!video" class="field">{{ t('Number of mounts') }}<input v-model.number="a.quotas.max_mounts" type="number" min="1" required /></label>
+        <fieldset v-if="!video" class="field">
           <legend>{{ t('Extra HLS qualities') }}</legend>
           <div class="row">
             <label v-for="k in extra" :key="k" class="check"

@@ -53,6 +53,11 @@ type Engine struct {
 	TLS             TLSPorts `json:"tls"`
 	PanelUpstream   string   `json:"panel_upstream"` // loopback address of the panel
 
+	// The video service, see package videolink. Set by the environment, because
+	// an engine of an older version would refuse a file that contains them.
+	VideoDir   string   `json:"-"` // folder with its sockets; empty: not installed
+	RTMPListen []string `json:"-"` // opened while there are video stations
+
 	// Edge servers relay the streams of the main server.
 	Edge           bool     `json:"edge"`
 	ClusterListen  []string `json:"cluster_listen"`  // for other servers; the main server opens it when it has edges
@@ -193,10 +198,19 @@ type Limits struct {
 	StatusHidesListener bool    `json:"status_hides_listeners"`
 	Archive5651         bool    `json:"archive_5651"`     // keep access records until the archive has them
 	LogHLSRequests      bool    `json:"log_hls_requests"` // one access record per request instead of per session
+
+	// For the video service; engines of an older version do not know them.
+	MaxViewers int `json:"max_viewers,omitempty"`
+	VideoMbps  int `json:"video_mbps,omitempty"` // no new viewers while more than this is sent
 }
+
+// KindVideo marks a station that sends video. Radio stations have no kind,
+// because engines of an older version do not know this field.
+const KindVideo = "video"
 
 type Station struct {
 	ID                 string `json:"id"`
+	Kind               string `json:"kind,omitempty"`
 	Name               string `json:"name"`
 	Description        string `json:"description,omitempty"`
 	Genre              string `json:"genre,omitempty"`
@@ -213,7 +227,19 @@ type Station struct {
 	Player         Player  `json:"player,omitzero"`
 	Page           Page    `json:"page,omitzero"`
 	Mounts         []Mount `json:"mounts"`
+	Video          *Video  `json:"video,omitempty"` // only sent to the video service
 }
+
+// Video are the settings of a video station.
+type Video struct {
+	LowLatency bool `json:"low_latency,omitempty"`
+}
+
+// MaxVideoKbps is the largest bit rate that a video station can be allowed.
+const MaxVideoKbps = 50_000
+
+// IsVideo reports whether the station sends video.
+func (s *Station) IsVideo() bool { return s.Kind == KindVideo }
 
 // MaxRenditions is the number of extra HLS qualities a station may have.
 const MaxRenditions = 3
@@ -238,7 +264,7 @@ var (
 	tokenRE  = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	domainRE = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$`)
 	reserved = map[string]bool{"admin": true, "api": true, "status-json.xsl": true, "status.xsl": true, "favicon.ico": true,
-		"robots.txt": true, "player": true, "player-assets": true, "stations": true, "assets": true, "healthz": true, "metrics": true}
+		"robots.txt": true, "player": true, "player-assets": true, "video-assets": true, "stations": true, "assets": true, "healthz": true, "metrics": true}
 	reservedMounts = map[string]bool{"player": true, "api": true, "assets": true, "hls.m3u8": true, "logo": true, "nowplaying.json": true, "listen.m3u": true, "manifest.webmanifest": true}
 )
 
@@ -313,6 +339,12 @@ func (s *Snapshot) Validate() error {
 		}
 		if st.Name == "" {
 			st.Name = st.ID
+		}
+		if st.Kind != "" && st.Kind != KindVideo || st.IsVideo() && len(st.Mounts) > 0 {
+			bad("station %s: unknown kind %q, or a video station with mounts", st.ID, st.Kind)
+		}
+		if st.IsVideo() && (st.MaxBitrateKbps < 0 || st.MaxBitrateKbps > MaxVideoKbps) {
+			bad("station %s: at most %d kbps are possible", st.ID, MaxVideoKbps)
 		}
 		if st.SourcePasswordHash != "" && !auth.ValidHash(st.SourcePasswordHash) {
 			bad("station %s: source_password_hash is not an argon2id hash", st.ID)
@@ -402,10 +434,13 @@ func LoadEngine(path string) (*Engine, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	// These differ between servers that share one configuration file.
-	for k, p := range map[string]*string{"SERVER_ID": &e.ServerID, "SERVER_HOSTNAME": &e.Hostname, "SOURCE_CODE_URL": &e.SourceURL, "CLUSTER_ADDRESS": &e.ClusterAddress} {
+	for k, p := range map[string]*string{"SERVER_ID": &e.ServerID, "SERVER_HOSTNAME": &e.Hostname, "SOURCE_CODE_URL": &e.SourceURL, "CLUSTER_ADDRESS": &e.ClusterAddress, "VIDEO_DIR": &e.VideoDir} {
 		if v := os.Getenv(k); v != "" {
 			*p = v
 		}
+	}
+	if v := os.Getenv("RTMP_LISTEN"); v != "" {
+		e.RTMPListen = strings.Split(v, ",")
 	}
 	return e, e.SetDefaults(filepath.Dir(path))
 }

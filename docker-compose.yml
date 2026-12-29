@@ -29,12 +29,34 @@ services:
     environment:
       SERVER_ID: ${SERVER_ID:-srv1}
       SERVER_HOSTNAME: ${STREAM_DOMAIN:-}
+      VIDEO_DIR: /run/rootstation-video
+      RTMP_LISTEN: ":1935" # for video encoders; open only while there are video stations
       SOURCE_CODE_URL: ${SOURCE_CODE_URL:-https://github.com/alptekinsunnetci/rootstation}
     volumes:
       - ./deploy/engine.json:/etc/rootstation/engine.json:ro
       - engine-data:/var/lib/rootstation
       - engine-run:/run/rootstation
       - encoder-run:/run/rootstation-media
+      - video-run:/run/rootstation-video
+      - media:/var/lib/rootstation-media:ro
+
+  # Receives and serves the video stations. The engine passes everything on to
+  # it through sockets, so that a fault here cannot interrupt the radio streams.
+  video:
+    <<: [*common, *locked]
+    image: ${IMAGE_PREFIX:-localhost/rootstation-}video:${VERSION:-local}
+    build: { context: ., target: video, args: { VERSION: "${VERSION:-local}" } }
+    network_mode: none
+    cpu_shares: 512 # radio goes first
+    oom_score_adj: 500
+    ulimits: { nofile: { soft: 200000, hard: 200000 } }
+    stop_grace_period: 15s
+    environment:
+      SERVER_ID: ${SERVER_ID:-srv1}
+      SOURCE_CODE_URL: ${SOURCE_CODE_URL:-https://github.com/alptekinsunnetci/rootstation}
+    volumes:
+      - video-data:/var/lib/rootstation-video
+      - video-run:/run/rootstation-video
       - media:/var/lib/rootstation-media:ro
 
   panel:
@@ -50,6 +72,7 @@ services:
       DATABASE_URL: postgres://rootstation:${POSTGRES_PASSWORD:?run ./install.sh first}@postgres/rootstation
       CLICKHOUSE_URL: http://rootstation:${CLICKHOUSE_PASSWORD:?run ./install.sh first}@clickhouse:8123/rootstation
       ENGINE_SOCKET: /run/rootstation/engine.sock
+      VIDEO_SOCKET: /run/rootstation-video/control.sock
       MEDIA_URL: http://media:8090
       PANEL_BIND: ${PANEL_BIND:-127.0.0.1:8080} # decides whether X-Forwarded-For is trusted
       ARCHIVE_URL: ${ARCHIVE_URL:-}
@@ -63,6 +86,7 @@ services:
     volumes:
       - panel-data:/var/lib/rootstation-panel
       - engine-run:/run/rootstation
+      - video-run:/run/rootstation-video
       - media:/var/lib/rootstation-media
       - ${BACKUP_DIR:-backups}:/backups:ro
 
@@ -142,6 +166,7 @@ services:
     environment:
       ARCHIVE_TOKEN: ${ARCHIVE_TOKEN:-}
       ARCHIVE_DIR: /var/lib/rootstation-archive
+      VIDEO_SOCKET: /run/rootstation-video/control.sock
       ARCHIVE_TIMEZONE: ${ARCHIVE_TIMEZONE:-Europe/Istanbul}
       NTP_SERVER: ${NTP_SERVER:-pool.ntp.org}
       TSA_CA_FILE: /etc/rootstation/tsa-ca.pem
@@ -150,6 +175,7 @@ services:
       - ./deploy/tsa-ca.pem:/etc/rootstation/tsa-ca.pem:ro
       - archive:/var/lib/rootstation-archive
       - engine-run:/run/rootstation
+      - video-run:/run/rootstation-video
 
 networks:
   internal: { internal: true }
@@ -159,6 +185,8 @@ volumes:
   engine-data:
   engine-run:
   encoder-run:
+  video-data:
+  video-run:
   panel-data:
   media:
   postgres:

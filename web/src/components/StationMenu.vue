@@ -7,6 +7,7 @@ import { t } from '../i18n'
 import type { Station } from '../types'
 import { usePoll } from '../ui'
 import { stationPages } from '../nav'
+import { audience, isVideo, onAir, onBackup } from '../station'
 import Avatar from './Avatar.vue'
 import Icon from './Icon.vue'
 import { known } from './stations'
@@ -17,15 +18,12 @@ usePoll(async (signal) => (known.value = (await get<{ stations: Station[] }>('/o
 const id = computed(() => String(route.params.id))
 const here = computed(() => known.value.find((s) => s.id === id.value))
 const others = computed(() => known.value.filter((s) => s.id !== id.value))
-const pages = computed(() => stationPages(id.value))
+const pages = computed(() => stationPages(id.value, !!here.value && isVideo(here.value)))
 const on = computed(() => pages.value.find((p) => p.to === route.path) ?? pages.value[0])
 // On phones the pages are a row wider than the screen: show the chosen one.
 const box = useTemplateRef<HTMLElement>('box')
 watch([on, box], () => box.value && (box.value.scrollLeft = (box.value.querySelector<HTMLElement>('.on')?.offsetLeft ?? 0) - 48), { flush: 'post' })
 const tab = computed(() => (route.params.tab ? `/${route.params.tab}` : ''))
-const count = (s: Station) => s.mounts.reduce((n, m) => n + (m.live?.listeners ?? 0), 0)
-const live = (s: Station) => s.mounts.some((m) => m.live?.state === 'live')
-const backup = (s: Station) => s.mounts.some((m) => m.live && m.live.state !== 'idle' && m.live.state !== 'live')
 </script>
 
 <template>
@@ -37,9 +35,9 @@ const backup = (s: Station) => s.mounts.some((m) => m.live && m.live.state !== '
     <nav v-if="others.length" class="others" :aria-label="t('Other stations')">
       <div class="title">{{ t('Other stations') }}</div>
       <RouterLink v-for="s in others" :key="s.id" :to="`/stations/${s.id}${tab}`">
-        <span class="face"><Avatar :name="s.name" /><i :class="{ live: live(s), backup: !live(s) && backup(s) }"></i></span>
+        <span class="face"><Avatar :name="s.name" /><i :class="{ live: onAir(s), backup: !onAir(s) && onBackup(s) }"></i></span>
         <span class="name">{{ s.name }}</span>
-        <span class="count" :title="t('{0} listeners', num(count(s)))">{{ num(count(s)) }}</span>
+        <span class="count" :title="isVideo(s) ? t('{0} viewers', num(audience(s))) : t('{0} listeners', num(audience(s)))">{{ num(audience(s)) }}</span>
       </RouterLink>
     </nav>
   </div>

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -14,29 +15,28 @@ import (
 	"rootstation.com/broadcast-server/internal/config"
 )
 
+// note keeps the last error in p for the panel and logs changes.
+func note(what string, p *atomic.Pointer[string], err error) {
+	old := p.Load()
+	if err == nil {
+		if old != nil {
+			slog.Info(what + " works again")
+		}
+		p.Store(nil)
+		return
+	}
+	msg := err.Error()
+	if old == nil || *old != msg {
+		slog.Error(what, "err", err)
+	}
+	p.Store(&msg)
+}
+
 // syncLoop keeps the engine's configuration equal to the database and
 // collects live state. The engine keeps running if any of this fails.
 func (s *Server) syncLoop(ctx context.Context) {
 	t := time.NewTicker(3 * time.Second)
 	defer t.Stop()
-	note := func(what string, p interface {
-		Load() *string
-		Store(*string)
-	}, err error) {
-		old := p.Load()
-		if err == nil {
-			if old != nil {
-				slog.Info(what + " works again")
-			}
-			p.Store(nil)
-			return
-		}
-		msg := err.Error()
-		if old == nil || *old != msg {
-			slog.Error(what, "err", err)
-		}
-		p.Store(&msg)
-	}
 	var lastTraffic time.Time
 	for {
 		c, cancel := context.WithTimeout(ctx, 25*time.Second)
@@ -46,7 +46,7 @@ func (s *Server) syncLoop(ctx context.Context) {
 		}
 		if err == nil {
 			s.live.Store(st)
-			err = s.pushConfig(c, st.ConfigHash)
+			err = s.pushConfig(c, st)
 			if err == nil && time.Since(lastTraffic) >= 15*time.Second {
 				lastTraffic = time.Now()
 				err = s.recordLive(c, "", st)
@@ -65,12 +65,12 @@ func (s *Server) syncLoop(ctx context.Context) {
 	}
 }
 
-func (s *Server) pushConfig(ctx context.Context, have string) error {
+func (s *Server) pushConfig(ctx context.Context, st *engineStatus) error {
 	snap, err := s.buildSnapshot(ctx, s.db)
 	if err != nil {
 		return err
 	}
-	return putConfig(ctx, s.engine, snap, have)
+	return putConfig(ctx, s.engine, engineSnapshot(snap, st.Video), st.ConfigHash)
 }
 
 // putConfig sends snap unless the engine has it already.
@@ -109,7 +109,8 @@ func backupBitrate(m engineMount) int {
 func abs(n int) int { return max(n, -n) }
 
 // recordLive adds up traffic and remembers the format of live mounts, which
-// decides how the backup file is converted. The main server has the edge id "".
+// decides how the backup file is converted. The main server has the edge id "", the
+// video service videoEdge.
 func (s *Server) recordLive(ctx context.Context, edge string, st *engineStatus) error {
 	changed := false
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {

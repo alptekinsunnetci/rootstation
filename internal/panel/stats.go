@@ -48,6 +48,9 @@ func (s *Server) statsLoop(ctx context.Context) {
 		}
 		if ready && err == nil {
 			err = errors.Join(s.drain(ctx, s.engine, "", "stats"), s.drain(ctx, s.engine, "", "access"))
+			if s.videoStatus() != nil {
+				err = errors.Join(err, s.drain(ctx, s.video, videoEdge, "stats"), s.drain(ctx, s.video, videoEdge, "access"))
+			}
 			for _, x := range s.edgeList() {
 				if x.status() != nil { // the page of the servers shows the others
 					err = errors.Join(err, s.drain(ctx, x.client, x.ID, "stats"), s.drain(ctx, x.client, x.ID, "access"))

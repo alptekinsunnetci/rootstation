@@ -2,6 +2,12 @@ package events
 
 import "time"
 
+// Names of the services that read event records.
+const (
+	ConsumerPanel   = "panel"
+	ConsumerArchive = "archive5651"
+)
+
 // Service names used in access records.
 const (
 	ServiceIcecast  = "icecast"

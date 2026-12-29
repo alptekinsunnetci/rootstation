@@ -1,0 +1,22 @@
+{{define "player"}}<div id="video" class="off" tabindex="0" role="region" aria-label="{{.Station.Name}}" data-station="{{.Station.ID}}" data-low="{{.Low}}"
+  data-play="{{.T.Play}}" data-pause="{{.T.Pause}}" data-mute="{{.T.Mute}}" data-unmute="{{.T.Unmute}}" data-full="{{.T.Full}}" data-full-end="{{.T.FullEnd}}"
+  data-off="{{.T.OffNow}}" data-off-hint="{{.T.OffHint}}" data-busy="{{.T.Full2}}" data-problem="{{.T.Problem}}" data-blocked="{{.T.Blocked}}" data-auto="{{.T.Auto}}">
+  <video playsinline muted></video>
+  <div class="cover" id="notice">
+    {{if .HasLogo}}<img src="/{{.Station.ID}}/logo" alt="">{{else}}<span class="letter" aria-hidden="true">{{.Initial}}</span>{{end}}
+    <p id="message" role="status"></p><p id="hint"></p>
+  </div>
+  <div class="spin" aria-hidden="true"></div>
+  <button type="button" id="big" aria-label="{{.T.Play}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>
+  <button type="button" id="sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="line" d="M17 9.5l4 5m0-5l-4 5"/></svg>{{.T.SoundOn}}</button>
+  <div class="bar">
+    <button type="button" id="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M8 5v14l11-7z"/><path class="i-pause" d="M7 5h4v14H7zM14 5h4v14h-4z"/></svg></button>
+    <button type="button" id="mute"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="line i-loud" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/><path class="line i-still" d="M17 9.5l4 5m0-5l-4 5"/></svg></button>
+    <input id="volume" type="range" min="0" max="100" value="80" aria-label="{{.T.Volume}}">
+    <button type="button" id="live" title="{{.T.ToLive}}">{{.T.Live}}</button>
+    <span class="gap"></span>
+    <label id="quality" hidden><span class="sr">{{.T.Quality}}</span><select></select></label>
+    <button type="button" id="small" aria-label="{{.T.Small}}" title="{{.T.Small}}" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="line" d="M3 5h18v14H3z"/><path d="M12 12h7v5h-7z"/></svg></button>
+    <button type="button" id="full"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="line i-in" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="line i-out" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg></button>
+  </div>
+</div>{{end}}

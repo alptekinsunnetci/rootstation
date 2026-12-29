@@ -34,7 +34,7 @@ the own password and second factor, creating or changing administrator accounts,
 | 401 | not signed in, or the key is wrong or has expired |
 | 403 | `forbidden`, `no_key` |
 | 404 | `not_found`: also for stations of others |
-| 409 | `no_passphrase`, `backup_running`, `exists`, `mount_quota`, `last_mount`, `station_id_used` |
+| 409 | `no_passphrase`, `backup_running`, `exists`, `mount_quota`, `last_mount`, `station_id_used`, `video_station` (radio only), `video_missing`, `video_engine` (the service or engine for video is missing or too old) |
 | 429 | `too_many`: too many failed attempts |
 | 502 | `engine`: the streaming engine does not answer |
 
@@ -63,13 +63,13 @@ api PUT /stations/radio1/admin '{"disabled":true,"renditions":[],"quotas":{"max_
 |---|---|---|
 | `GET /overview` | owner | All own stations with live state, and the state of the engine |
 | `GET /stations` | owner | The same list without the engine |
-| `POST /stations` | admin | `id`, `name`, `owners` (user ids), `quotas`. Makes the mount and the source password. |
-| `GET /stations/{id}` | owner | Settings, mounts, live state (`mounts[].live`) and address for encoders |
-| `PUT /stations/{id}` | owner | `name`, `description`, `genre`, `url`, `metadata_charset`, `hls_enabled`, `player_accent`, `player_background`, `player_mount` |
+| `POST /stations` | admin | `id`, `kind` (`radio` or `video`; without it `radio`), `name`, `owners` (user ids), `quotas`. Makes the mount and the `source_password`, or the `stream_key` of a [video station](video.md). |
+| `GET /stations/{id}` | owner | Settings, mounts, live state (`mounts[].live`, or `live` of a video station) and address for encoders |
+| `PUT /stations/{id}` | owner | `name`, `description`, `genre`, `url`, `metadata_charset`, `hls_enabled`, `player_accent`, `player_background`, `player_mount`, `video` (only video stations: `low_latency`) |
 | `PUT /stations/{id}/admin` | admin | `disabled`, `renditions` (extra HLS bit rates: up to three of 48, 64, 96, 128, 192), `quotas` |
 | `PUT /stations/{id}/page` | owner | The public page: `enabled`, `about` (plain text), `links` (up to 12 with `label` and `url`), `no_covers` (do not look up covers of the songs) |
 | `DELETE /stations/{id}` | admin | The id cannot be used again, so that a new station does not inherit old statistics |
-| `POST /stations/{id}/password` | owner | New source password; the old one stops working at once |
+| `POST /stations/{id}/password` | owner | New source password or stream key; the old one stops working at once |
 | `GET /stations/{id}/profile?mount=live` | owner | [Connection profile](encoders.md#connection-profile) |
 | `PUT /stations/{id}/backup-file?name=x.mp3` | owner | The file as the body, up to 200 MB |
 | `DELETE /stations/{id}/backup-file` | owner | |
@@ -82,7 +82,7 @@ api PUT /stations/radio1/admin '{"disabled":true,"renditions":[],"quotas":{"max_
 | `POST /stations/{id}/mounts` | `name`, `alias`, `max_listeners`, `fallback_mount`, `use_backup_file`, `fallback_title`, `hold_seconds`, `give_up_seconds` |
 | `PUT /stations/{id}/mounts/{mount}` | The same without a new `name` |
 | `DELETE /stations/{id}/mounts/{mount}` | |
-| `DELETE /stations/{id}/mounts/{mount}/source` | Disconnects the encoder |
+| `DELETE /stations/{id}/mounts/{mount}/source` | Disconnects the encoder; the mount of a video station is `video` |
 
 ### Listeners and statistics
 

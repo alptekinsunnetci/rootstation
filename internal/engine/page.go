@@ -3,6 +3,7 @@ package engine
 import (
 	"html/template"
 	"net/http"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -122,6 +123,8 @@ func (e *Engine) directory(w http.ResponseWriter, r *http.Request) {
 		}
 		list = append(list, d)
 	}
+	list = append(list, e.videoEntries(r)...)
+	slices.SortStableFunc(list, func(a, b directoryEntry) int { return strings.Compare(a.ID, b.ID) })
 	e.pageHeaders(w)
 	pageTemplates.ExecuteTemplate(w, "stations.html", map[string]any{"T": texts(r), "List": list, "Base": e.publicURL(), "SourceURL": e.cfg.SourceURL})
 }

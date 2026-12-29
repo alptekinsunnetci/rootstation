@@ -84,7 +84,7 @@ func (s *Server) addCluster(ctx context.Context, q querier, snap *config.Snapsho
 // edgeSnapshot is what one edge needs to know. It gets no source passwords
 // and nothing about other edges.
 func edgeSnapshot(main *config.Snapshot, x *server, origin cluster.Peer) *config.Snapshot {
-	s := *main
+	s := *engineSnapshot(main, false) // edges do not pass on video
 	s.Cluster = config.Cluster{HLSKey: main.Cluster.HLSKey, Origin: &origin}
 	s.Limits.MaxListeners = x.MaxListeners
 	s.TLS = config.TLS{Email: main.TLS.Email, PlainListeners: main.TLS.PlainListeners}
@@ -92,7 +92,6 @@ func edgeSnapshot(main *config.Snapshot, x *server, origin cluster.Peer) *config
 		s.TLS.StreamDomain = u.Hostname()
 	}
 	s.Directory, s.HomePage = false, ""
-	s.Stations = slices.Clone(main.Stations)
 	for i := range s.Stations {
 		st := &s.Stations[i]
 		st.SourcePasswordHash, st.Player.Logo, st.Page = "", "", config.Page{}
@@ -309,10 +308,10 @@ func (s *Server) listeners(ctx context.Context, station string) ([]engineListene
 		}
 		list = append(list, more...)
 	}
-	return list, nil
+	return append(list, s.videoListeners(ctx, station)...), nil
 }
 
-// kick disconnects a listener on whichever server it is.
+// kick disconnects a listener or viewer on whichever server it is.
 func (s *Server) kick(ctx context.Context, path string) error {
 	err := s.engine.do(ctx, "DELETE", path, nil, nil)
 	for _, x := range s.edgeList() {
@@ -322,6 +321,9 @@ func (s *Server) kick(ctx context.Context, path string) error {
 		if x.status() != nil {
 			err = x.client.do(ctx, "DELETE", path, nil, nil)
 		}
+	}
+	if err != nil && s.videoStatus() != nil {
+		err = s.video.do(ctx, "DELETE", path, nil, nil)
 	}
 	return err
 }

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="{{.T.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{.Station.Name}}</title>
+{{with .Station.Description}}<meta name="description" content="{{.}}">{{end}}
+<meta property="og:type" content="video.other">
+<meta property="og:title" content="{{.Station.Name}}">
+{{with .Station.Description}}<meta property="og:description" content="{{.}}">{{end}}
+<meta property="og:url" content="{{.Base}}/{{.Station.ID}}">
+{{if .HasLogo}}<meta property="og:image" content="{{.Base}}/{{.Station.ID}}/logo">
+<link rel="icon" href="/{{.Station.ID}}/logo">{{else}}<link rel="icon" href="/player-assets/icon.svg" type="image/svg+xml">{{end}}
+<link rel="canonical" href="{{.Base}}/{{.Station.ID}}">
+<link rel="stylesheet" href="/player-assets/page.css">
+<link rel="stylesheet" href="/video-assets/video.css">
+<style>:root{--accent:{{.Accent}};--on-accent:{{if .AccentLight}}#14161a{{else}}#fff{{end}}{{if .Background}};--bg:{{.Background}};color-scheme:{{if .Light}}light{{else}}dark{{end}}{{end}}}</style>
+</head>
+<body>
+<main class="tv">
+  {{template "player" .}}
+  <header class="about-tv">
+    {{if .HasLogo}}<img src="/{{.Station.ID}}/logo" alt="" width="72" height="72">{{end}}
+    <div>
+      <h1>{{.Station.Name}}</h1>
+      <p class="pills"><span class="pill state" id="state" data-live="{{.T.Live}}" data-off="{{.T.Off}}" hidden></span>{{with .Station.Genre}}<span class="pill">{{.}}</span>{{end}}<span class="pill" id="viewers" title="{{.T.Watching}}" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="line" d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg><b></b><span class="sr">{{.T.Watching}}</span></span></p>
+    </div>
+    <div class="tools"><button id="share" type="button" data-copied="{{.T.Copied}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="line" d="M12 15V4m0 0L8 8m4-4 4 4M5 12v7h14v-7"/></svg><span>{{.T.Share}}</span></button></div>
+  </header>
+  <div class="more{{if .LongAbout}} long{{end}}">
+    {{if or .Station.Description .Station.Page.About}}<section class="card">
+      <h2>{{.T.About}}</h2>
+      {{with .Station.Description}}<p>{{.}}</p>{{end}}
+      {{with .Station.Page.About}}<p class="about">{{.}}</p>{{end}}
+    </section>{{end}}
+    {{if or .Station.URL .Station.Page.Links}}<section class="card">
+      <h2>{{.T.Links}}</h2>
+      <ul class="links">
+        {{with .Station.URL}}<li><a href="{{.}}" target="_blank" rel="noopener noreferrer"><b>{{$.T.Web}}</b><span>{{host .}}</span></a></li>{{end}}
+        {{range .Station.Page.Links}}<li><a href="{{.URL}}" target="_blank" rel="noopener noreferrer"><b>{{.Label}}</b><span>{{host .URL}}</span></a></li>{{end}}
+      </ul>
+    </section>{{end}}
+    <section class="card">
+      <h2>{{.T.Ways}}</h2>
+      <p class="dim">{{.T.Direct}}</p>
+      <code>{{.Base}}/{{.Station.ID}}/live.m3u8</code>
+    </section>
+  </div>
+</main>
+<footer>{{.T.By}} <a href="https://rootstation.com" target="_blank" rel="noopener">rootStation Broadcast Server</a>{{with .SourceURL}} · <a href="{{.}}" target="_blank" rel="noopener">{{$.T.Source}}</a>{{end}}</footer>
+<div id="toast" role="status"></div>
+<script src="/video-assets/video.js"></script>
+<script src="/video-assets/page.js"></script>
+</body>
+</html>

@@ -7,7 +7,7 @@ import { useAction } from '../ui'
 
 interface All {
   general: { timezone: string }
-  limits: { max_listeners: number; max_listeners_per_ip: number; public_status: boolean; hide_listeners: boolean }
+  limits: { max_listeners: number; max_listeners_per_ip: number; public_status: boolean; hide_listeners: boolean; max_viewers: number; video_mbps: number }
   tls: { stream_domain: string; panel_domain: string; email: string }
   retention: { ip_days: number; session_days: number; audit_days: number; min_group: number }
   geo: { account_id: string; license_key: string }
@@ -78,6 +78,8 @@ const zones = Intl.supportedValuesOf?.('timeZone') ?? ['Europe/Istanbul', 'UTC']
         <div class="stack fields">
           <label class="field">{{ t('Most listeners on this server (0 = no limit)') }}<input v-model.number="s.limits.max_listeners" type="number" min="0" required /><small>{{ t('A 1 Gbps line carries about 7,800 listeners at 128 kbps.') }}</small></label>
           <label class="field">{{ t('Most connections per IP address (0 = no limit)') }}<input v-model.number="s.limits.max_listeners_per_ip" type="number" min="0" required /></label>
+          <label class="field">{{ t('Most viewers of video on this server (0 = no limit)') }}<input v-model.number="s.limits.max_viewers" type="number" min="0" required /></label>
+          <label class="field">{{ t('Highest traffic of video in Mbps (0 = no limit)') }}<input v-model.number="s.limits.video_mbps" type="number" min="0" required /><small>{{ t('Above it no new viewers are let in, so that the radio streams keep their share of the line. 500 Mbps are about 160 viewers at 3 Mbps.') }}</small></label>
           <label class="check switch"><input v-model="s.limits.public_status" type="checkbox" />{{ t('Show the public status page (status-json.xsl)') }}</label>
           <label class="check switch"><input v-model="s.limits.hide_listeners" type="checkbox" />{{ t('Hide listener numbers from the public') }}</label>
           <p v-if="saveError && failed === 'limits'" class="note bad" role="alert">{{ saveError }}</p>

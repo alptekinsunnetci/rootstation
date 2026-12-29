@@ -15,7 +15,7 @@ import DayBars from './DayBars.vue'
 import Icon from './Icon.vue'
 
 // Without a part the whole report is on one page.
-const props = defineProps<{ base: string; part?: Part }>()
+const props = defineProps<{ base: string; part?: Part; video?: boolean }>()
 const shows = (p: Part) => !props.part || props.part === p
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -71,7 +71,7 @@ onMounted(load)
       <template v-if="shows('overview')">
         <dl class="figures">
           <div><dt>{{ t('Sessions') }}</dt><dd>{{ num(r.total.sessions) }}</dd></div>
-          <div><dt>{{ t('Hours listened') }}</dt><dd>{{ num(r.total.seconds / 3600, 1) }}</dd></div>
+          <div><dt>{{ video ? t('Hours watched') : t('Hours listened') }}</dt><dd>{{ num(r.total.seconds / 3600, 1) }}</dd></div>
           <div><dt>{{ t('Average session') }}</dt><dd>{{ duration(r.total.seconds / Math.max(1, r.total.sessions)) }}</dd></div>
           <div><dt>{{ t('Most at once') }}</dt><dd>{{ num(r.peak_listeners) }}<small v-if="r.peak_at">{{ when(r.peak_at) }}</small></dd></div>
           <div><dt>{{ t('Traffic') }}</dt><dd>{{ bytes(r.total.bytes) }}</dd></div>

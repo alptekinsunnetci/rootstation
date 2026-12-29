@@ -6,12 +6,13 @@
 set -eu
 cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1
-targets="engine panel media backup archive5651"
+targets="engine video panel media backup archive5651"
 if [ $# = 0 ]; then
 	for t in $targets; do
 		docker buildx build -q --platform linux/arm64 --target "$t" --load -t "rsbs-arm64-$t" . >/dev/null
 	done
 	docker run --rm --platform linux/arm64 rsbs-arm64-engine version
+	docker run --rm --platform linux/arm64 rsbs-arm64-video version
 	docker run --rm --platform linux/arm64 rsbs-arm64-panel version
 	docker run --rm --platform linux/arm64 rsbs-arm64-archive5651 version
 	docker run --rm --platform linux/arm64 rsbs-arm64-backup version

@@ -43,6 +43,24 @@ type engineMount struct {
 	Encoder    string          `json:"encoder,omitempty"`
 	Renditions []engineEncoder `json:"renditions,omitempty"`
 	HLSCopy    *engineEncoder  `json:"hls_copy,omitempty"`
+
+	// Only of video stations.
+	Protocol  string        `json:"protocol,omitempty"`
+	Encrypted bool          `json:"encrypted,omitempty"`
+	VideoKbps int           `json:"video_kbps,omitempty"`
+	Width     int           `json:"width,omitempty"`
+	Height    int           `json:"height,omitempty"`
+	FPS       float64       `json:"fps,omitempty"`
+	KeyEvery  float64       `json:"keyframe_seconds,omitempty"`
+	Codecs    string        `json:"codecs,omitempty"`
+	Sound     bool          `json:"sound,omitempty"`
+	Problem   *videoProblem `json:"problem,omitempty"`
+}
+
+// videoProblem is why the last encoder was refused or cut off.
+type videoProblem struct {
+	At   time.Time `json:"at"`
+	Code string    `json:"code"`
 }
 
 type engineEncoder struct {
@@ -69,6 +87,9 @@ type engineStatus struct {
 	OriginError   *string              `json:"origin_error"`
 	Edges         []engineEdge         `json:"edges"`
 	Mounts        []engineMount        `json:"mounts"`
+	Video         bool                 `json:"video"`       // the engine can pass video on
+	VideoError    *string              `json:"video_error"` // the port for encoders is not open
+	Mbps          int64                `json:"mbps"`        // of the video service
 }
 
 // engineEdge is an edge server as the main server sees it.

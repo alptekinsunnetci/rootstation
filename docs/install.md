@@ -13,6 +13,7 @@
 | 443 | Listeners, encoders with TLS, the panel |
 | 80 | Let's Encrypt, and redirection to HTTPS |
 | 8000 | Encoders and old players without TLS. Close it if you do not need it. |
+| 1935 | Encoders of [video stations](video.md) that cannot use TLS. Not needed for OBS. |
 | 8444 | Only with [several servers](cluster.md), and only for those servers |
 
 The engine uses the network of the host directly, so other programs must not occupy these ports.
@@ -59,7 +60,7 @@ The script writes two things that you must keep private: `.env` with the databas
 6. For statistics by country, enter a free MaxMind account under **Settings**.
 7. Go through **Settings → Retention** and [Personal data](privacy.md).
 
-Then set up the encoder: [Connecting encoders](encoders.md).
+Then set up the encoder: [Connecting encoders](encoders.md), or [Video stations](video.md).
 
 ## Try it without a domain
 

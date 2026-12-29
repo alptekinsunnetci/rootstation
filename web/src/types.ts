@@ -14,6 +14,17 @@ export interface Live {
   chunks_skipped: number
   renditions?: Encoder[]
   hls_copy?: Encoder
+  // Only of video stations.
+  protocol?: string
+  encrypted?: boolean
+  video_kbps?: number
+  width?: number
+  height?: number
+  fps?: number
+  keyframe_seconds?: number
+  codecs?: string
+  sound?: boolean
+  problem?: { at: string; code: string }
 }
 
 export interface Encoder {
@@ -44,6 +55,7 @@ export interface Quotas {
 
 export interface Station {
   id: string
+  kind: 'radio' | 'video'
   server_id: string
   name: string
   description: string
@@ -62,13 +74,16 @@ export interface Station {
   over_quota: boolean
   page: { enabled: boolean; about: string; links: { label: string; url: string }[] | null; no_covers?: boolean }
   mounts: Mount[]
+  /** The state and settings of a video station. */
+  live?: Live | null
+  video?: { low_latency?: boolean }
   backup_file: {
     name: string
     size: number
     uploaded_at: string
     variants: { codec: string; sample_rate: number; channels: number; bitrate_kbps: number; status: string; error?: string; seconds: number }[] | null
   } | null
-  connection?: { host: string; port: number; tls: boolean; plain_port: number; public_url: string }
+  connection?: { host: string; port: number; tls: boolean; plain_port: number; public_url: string; rtmp_port: number }
 }
 
 export interface Group {

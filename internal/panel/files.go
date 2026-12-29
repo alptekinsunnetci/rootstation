@@ -93,6 +93,9 @@ func (c *call) backupUpload() error {
 	name := cleanFileName(c.R.URL.Query().Get("name"))
 	old := ""
 	err = c.change("backup_file_uploaded", func(tx pgx.Tx, s *station) (any, error) {
+		if err := s.radio(); err != nil {
+			return nil, err
+		}
 		var err error
 		if old, err = c.dropBackup(tx, s.ID); err != nil {
 			return nil, err

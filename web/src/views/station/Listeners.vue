@@ -5,6 +5,7 @@ import { api, errorText, get, isAdmin } from '../../api'
 import { bytes, countryName, num, since } from '../../format'
 import { t } from '../../i18n'
 import { groupName } from '../../names'
+import { isVideo } from '../../station'
 import type { Station } from '../../types'
 import { ask, toast, usePoll } from '../../ui'
 
@@ -58,7 +59,7 @@ const place = (l: Listener) => [l.city, l.country && countryName(l.country)].fil
       <button v-if="isAdmin()" @click="showIPs"><Icon name="search" />{{ t('Show IP addresses') }}</button>
     </div>
     <p v-if="error" class="note bad" role="alert">{{ error }}</p>
-    <p v-if="list && !list.length" class="empty">{{ t('Nobody is listening right now.') }}</p>
+    <p v-if="list && !list.length" class="empty">{{ isVideo(s) ? t('Nobody is watching right now.') : t('Nobody is listening right now.') }}</p>
     <div v-else-if="list" class="scroll">
       <table class="fold">
         <thead>
@@ -66,10 +67,10 @@ const place = (l: Listener) => [l.city, l.country && countryName(l.country)].fil
             <th>{{ t('Player') }}</th>
             <th>{{ t('Place (approximate)') }}</th>
             <th>{{ t('Network') }}</th>
-            <th>{{ t('Mount') }}</th>
+            <th v-if="!isVideo(s)">{{ t('Mount') }}</th>
             <th v-if="several">{{ t('Server') }}</th>
             <th v-if="Object.keys(ips).length">{{ t('IP address') }}</th>
-            <th class="n">{{ t('Listening for') }}</th>
+            <th class="n">{{ isVideo(s) ? t('Watching for') : t('Listening for') }}</th>
             <th class="n">{{ t('Data') }}</th>
             <th></th>
           </tr>
@@ -79,10 +80,10 @@ const place = (l: Listener) => [l.city, l.country && countryName(l.country)].fil
             <td>{{ groupName(l.player) }}<br /><small>{{ groupName(l.device) }}</small></td>
             <td :data-l="t('Place (approximate)')">{{ place(l) || '–' }}</td>
             <td :data-l="t('Network')">{{ l.as_org || '–' }}</td>
-            <td :data-l="t('Mount')">{{ l.mount }}{{ l.kind === 'hls' ? ' (HLS)' : '' }}</td>
+            <td v-if="!isVideo(s)" :data-l="t('Mount')">{{ l.mount }}{{ l.kind === 'hls' ? ' (HLS)' : '' }}</td>
             <td v-if="several" :data-l="t('Server')">{{ l.server }}</td>
             <td v-if="Object.keys(ips).length" :data-l="t('IP address')"><code :title="ips[l.id]?.agent">{{ ips[l.id]?.ip ?? '–' }}</code></td>
-            <td class="n" :data-l="t('Listening for')">{{ since(l.since) }}</td>
+            <td class="n" :data-l="isVideo(s) ? t('Watching for') : t('Listening for')">{{ since(l.since) }}</td>
             <td class="n" :data-l="t('Data')">{{ bytes(l.bytes) }}</td>
             <td class="actions"><button class="plain" @click="kick(l)">{{ t('Disconnect') }}</button></td>
           </tr>

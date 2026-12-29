@@ -1,0 +1,225 @@
+package panel
+
+import (
+	"bufio"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
+	"rootstation.com/broadcast-server/internal/cluster"
+	"rootstation.com/broadcast-server/internal/config"
+)
+
+// encode sends a test picture as OBS would, until the test ends.
+func (e *env) encode(key string) *exec.Cmd {
+	e.t.Helper()
+	c := exec.Command("ffmpeg", "-hide_banner", "-loglevel", "error", "-re", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25", "-f", "lavfi", "-i", "sine",
+		"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "25", "-b:v", "300k", "-c:a", "aac", "-f", "flv", "rtmp://"+e.engine.VideoAddr()+"/live/"+key)
+	if err := c.Start(); err != nil {
+		e.t.Fatal(err)
+	}
+	e.t.Cleanup(func() { c.Process.Kill(); c.Wait() })
+	return c
+}
+
+func TestVideoStation(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg is not installed")
+	}
+	e := newEnv(t)
+	e.withStats()
+	a := e.setup()
+	var over struct {
+		Ready bool           `json:"video_ready"`
+		Video map[string]any `json:"video"`
+	}
+	e.eventually("video is ready", func() bool { a.do("GET", "/overview", nil, 200, &over); return over.Ready && over.Video != nil })
+	a.do("POST", "/stations", m{"id": "tv", "kind": "hologram"}, 400, nil)
+	a.do("POST", "/stations", m{"id": "r1", "kind": "radio"}, 201, nil)
+	var made struct {
+		Key      string `json:"stream_key"`
+		Password string `json:"source_password"`
+	}
+	a.do("POST", "/stations", m{"id": "tv", "name": "Deneme TV", "kind": "video"}, 201, &made)
+	if !strings.HasPrefix(made.Key, "tv_") || made.Password != "" {
+		t.Fatalf("%+v", made)
+	}
+	type view struct {
+		station
+		Connection connection
+	}
+	get := func(id string) (v view) { a.do("GET", "/stations/"+id, nil, 200, &v); return }
+	if s := get("tv"); s.Kind != "video" || len(s.Mounts) != 0 || s.Video == nil || !s.Video.LowLatency || s.Quotas.MaxBitrateKbps != defaultVideoKbps || s.Connection.RTMPPort != 1935 {
+		t.Fatalf("%+v", s)
+	}
+	if s := get("r1"); s.Kind != "radio" || s.Video != nil || s.Live != nil || len(s.Mounts) != 1 {
+		t.Fatalf("%+v", s)
+	}
+	// What only a radio station has.
+	a.do("POST", "/stations/tv/mounts", m{"name": "canli"}, 409, nil)
+	a.do("PUT", "/stations/tv/backup-file?name=x.mp3", []byte("x"), 409, nil)
+	a.do("GET", "/stations/tv/profile", nil, 404, nil)
+
+	e.eventually("port for encoders open", func() bool { return e.engine.VideoAddr() != "" })
+	e.eventually("station known to the video service", func() bool { s := get("tv"); return s.Live != nil && s.Live.State == "idle" })
+	e.encode(made.Key)
+	e.eventually("on air", func() bool {
+		s := get("tv")
+		return s.Live.State == "live" && s.Live.Width == 320 && s.Live.Protocol == "rtmp"
+	})
+
+	base := "http://" + e.engine.Addr()
+	media := ""
+	e.eventually("playlist", func() bool {
+		r, err := http.Get(base + "/tv/live.m3u8")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		for sc := bufio.NewScanner(r.Body); r.StatusCode == 200 && sc.Scan(); {
+			if l := sc.Text(); l != "" && l[0] != '#' {
+				u, _ := r.Request.URL.Parse(l)
+				media = u.String()
+			}
+		}
+		return media != ""
+	})
+	var list []engineListener
+	fetch := func() int {
+		r, err := http.Get(media)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		// The first segment that is listed, too, so that there is traffic.
+		for sc := bufio.NewScanner(r.Body); sc.Scan(); {
+			if l := sc.Text(); l != "" && l[0] != '#' {
+				u, _ := r.Request.URL.Parse(l)
+				if s, err := http.Get(u.String()); err == nil {
+					io.Copy(io.Discard, s.Body)
+					s.Body.Close()
+				}
+				break
+			}
+		}
+		return r.StatusCode
+	}
+	e.eventually("viewer listed", func() bool { fetch(); a.do("GET", "/stations/tv/listeners", nil, 200, &list); return len(list) == 1 })
+	if l := list[0]; l.Kind != "video" || l.IP != "" || l.Server != "srv1" || l.Mount != "video" {
+		t.Fatalf("%+v", l)
+	}
+	if b := a.do("GET", "/stations/tv/listeners?ip=1", nil, 200, nil); !strings.Contains(b, "127.0.0.1") {
+		t.Fatal(b)
+	}
+	e.eventually("viewer counted", func() bool { a.do("GET", "/overview", nil, 200, &over); return over.Video["listeners"] == float64(1) })
+	a.do("DELETE", "/stations/tv/listeners/"+list[0].ID, nil, 204, nil)
+	if n := fetch(); n != 403 {
+		t.Fatal("a viewer who was sent away came back:", n)
+	}
+
+	// The records of the video service reach the same statistics.
+	time.Sleep(700 * time.Millisecond)
+	for range 2 {
+		for _, n := range []string{"stats", "access"} {
+			if err := e.panel.drain(t.Context(), e.panel.video, videoEdge, n); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if n := e.count(`SELECT count() AS n FROM sessions WHERE station = 'tv' AND kind = 'video' AND bytes > 0`); n != 1 {
+		t.Fatal(n, "sessions")
+	}
+	if n := e.count(`SELECT count() AS n FROM access_log WHERE station = 'tv' AND bytes_sent > 0 AND reason = 'kicked'`); n != 1 {
+		t.Fatal(n, "records of viewers")
+	}
+	if err := e.panel.recordLive(t.Context(), videoEdge, e.panel.videoLive.Load()); err != nil {
+		t.Fatal(err)
+	}
+	e.eventually("traffic counted", func() bool {
+		if st, err := e.panel.video.status(t.Context()); err != nil || e.panel.recordLive(t.Context(), videoEdge, st) != nil {
+			return false
+		}
+		return get("tv").TrafficBytes > 0
+	})
+
+	// A new key ends the stream, and only the new one works.
+	var next struct {
+		Key string `json:"stream_key"`
+	}
+	a.do("POST", "/stations/tv/password", nil, 200, &next)
+	if next.Key == made.Key || next.Key == "" {
+		t.Fatal(next)
+	}
+	e.eventually("off air", func() bool { return !get("tv").Live.Source })
+	e.encode(made.Key)
+	e.eventually("old key refused", func() bool { p := get("tv").Live.Problem; return p != nil && p.Code == "wrong_key" })
+	e.encode(next.Key)
+	e.eventually("on air again", func() bool { return get("tv").Live.Source })
+	a.do("DELETE", "/stations/tv/mounts/video/source", nil, 204, nil)
+
+	in := m{"name": "TV", "metadata_charset": "windows-1254", "hls_enabled": true, "player_accent": "#e0457b", "player_background": "#16181d", "video": m{"low_latency": false}}
+	a.do("PUT", "/stations/tv", in, 204, nil)
+	if s := get("tv"); s.Video.LowLatency || s.Name != "TV" {
+		t.Fatalf("%+v", s)
+	}
+	delete(in, "video")
+	a.do("PUT", "/stations/tv", in, 204, nil)
+	if get("tv").Video.LowLatency {
+		t.Fatal("a missing setting was changed")
+	}
+	a.do("PUT", "/stations/tv/admin", m{"quotas": m{"max_mounts": 1, "max_bitrate_kbps": 60_000}}, 400, nil)
+	a.do("PUT", "/settings/limits", m{"value": m{"video_mbps": -1}}, 400, nil)
+	a.do("PUT", "/settings/limits", m{"value": m{"video_mbps": 100, "max_viewers": 20}}, 204, nil)
+
+	a.do("DELETE", "/stations/tv", nil, 204, nil)
+	e.eventually("port closed", func() bool { return e.engine.VideoAddr() == "" })
+	a.do("POST", "/stations", m{"id": "tv", "kind": "video"}, 409, nil)
+}
+
+// Each program gets only what it needs, and an older engine nothing that it would refuse.
+func TestSnapshotParts(t *testing.T) {
+	t.Parallel()
+	all := &config.Snapshot{HomePage: "x", Limits: config.Limits{MaxViewers: 5, VideoMbps: 6, MaxListeners: 7}, Stations: []config.Station{
+		{ID: "radyo", SourcePasswordHash: "geheim-r", Mounts: []config.Mount{{Name: "canli"}}},
+		{ID: "tv", Kind: config.KindVideo, SourcePasswordHash: "geheim-v", Video: &config.Video{LowLatency: true}},
+	}}
+	text := func(s *config.Snapshot) string { b, _ := json.Marshal(s); return string(b) }
+	before := text(all)
+	check := func(name, got string, want, not []string) {
+		for _, w := range want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s: %s is missing in %s", name, w, got)
+			}
+		}
+		for _, w := range not {
+			if strings.Contains(got, w) {
+				t.Errorf("%s: %s must not be in %s", name, w, got)
+			}
+		}
+	}
+	check("engine", text(engineSnapshot(all, true)), []string{"radyo", "geheim-r", `"tv"`, `"kind":"video"`}, []string{"geheim-v", "low_latency", "max_viewers", "video_mbps"})
+	check("older engine", text(engineSnapshot(all, false)), []string{"radyo", "geheim-r"}, []string{`"tv"`, "geheim-v", "max_viewers", `"kind"`})
+	check("video", text(videoSnapshot(all)), []string{`"tv"`, "geheim-v", "max_viewers", "video_mbps"}, []string{"radyo", "geheim-r", "home"})
+	check("edge", text(edgeSnapshot(all, &server{ID: "k1"}, cluster.Peer{Address: "a:1"})), []string{"radyo"}, []string{`"tv"`, "geheim", "max_viewers"})
+	if text(all) != before {
+		t.Error("the original was changed")
+	}
+}
+
+func TestVideoNotInstalled(t *testing.T) {
+	t.Parallel()
+	s := &Server{}
+	if err := s.videoReady(); err == nil || !strings.Contains(err.Error(), "not installed") {
+		t.Fatal(err)
+	}
+	s.video = &engineClient{}
+	s.live.Store(&engineStatus{})
+	if err := s.videoReady(); err == nil || !strings.Contains(err.Error(), "updated first") {
+		t.Fatal(err)
+	}
+}

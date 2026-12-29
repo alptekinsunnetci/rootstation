@@ -69,12 +69,12 @@ export const sections = computed<Section[]>(() => [
 ])
 
 /** The pages of one station. The last part of the address chooses the page. */
-export const stationPages = (id: string): Page[] => [
+export const stationPages = (id: string, video = false): Page[] => [
   { to: `/stations/${id}`, text: t('Connection'), icon: 'plug' },
-  { to: `/stations/${id}/mounts`, text: t('Mounts and backup'), icon: 'sound' },
-  { to: `/stations/${id}/listeners`, text: t('Listeners'), icon: 'listeners' },
+  ...(video ? [] : [{ to: `/stations/${id}/mounts`, text: t('Mounts and backup'), icon: 'sound' } satisfies Page]),
+  { to: `/stations/${id}/listeners`, text: video ? t('Viewers') : t('Listeners'), icon: video ? 'people' : 'listeners' },
   { to: `/stations/${id}/statistics`, text: t('Statistics'), icon: 'chart' },
-  { to: `/stations/${id}/songs`, text: t('Songs'), icon: 'music' },
+  ...(video ? [] : [{ to: `/stations/${id}/songs`, text: t('Songs'), icon: 'music' } satisfies Page]),
   { to: `/stations/${id}/page`, text: t('Public page'), icon: 'globe' },
   { to: `/stations/${id}/settings`, text: t('Settings'), icon: 'settings' },
 ]

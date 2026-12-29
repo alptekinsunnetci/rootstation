@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"crypto/tls"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -26,6 +27,7 @@ type clientConn struct {
 	pending []byte
 	checked bool
 	release func()
+	rtmp    func(c net.Conn, first []byte, secure bool) // nil on plain ports
 }
 
 func (c *clientConn) Close() error {
@@ -58,6 +60,14 @@ func (c *clientConn) readFirstLine() error {
 		}
 		n, err := c.Conn.Read(buf[len(buf):cap(buf)])
 		buf = buf[:len(buf)+n]
+		// RTMP begins with this byte and no HTTP request does. So encoders of
+		// video can use the encrypted port, too, and need no port of their own.
+		// The connection is served right here; net/http only sees its end.
+		if n > 0 && len(buf) == n && buf[0] == 3 && c.rtmp != nil {
+			c.Conn.SetDeadline(time.Time{})
+			c.rtmp(c.Conn, buf, true)
+			return io.EOF
+		}
 		if i := bytes.IndexByte(buf[len(buf)-n:], '\n'); i >= 0 {
 			i += len(buf) - n
 			c.pending = append(fixRequestLine(buf[:i+1]), buf[i+1:]...)
@@ -138,6 +148,7 @@ type listener struct {
 	ips     *addresses
 	exempt  func(netip.Addr) bool
 	proxies []netip.Prefix // these may send a PROXY protocol header
+	rtmp    func(c net.Conn, first []byte, secure bool)
 }
 
 // admit counts a connection for its address, or refuses it.
@@ -181,10 +192,11 @@ func (l *listener) Accept() (net.Conn, error) {
 			}
 			release = func() { l.open.Add(-1); done() }
 		}
+		cc := &clientConn{Conn: c, tcp: tcp, release: sync.OnceFunc(release)}
 		if l.tls != nil {
-			c = tls.Server(c, l.tls) // the handshake runs in the first Read, under the header timeout
+			cc.Conn, cc.rtmp = tls.Server(c, l.tls), l.rtmp // the handshake runs in the first Read, under the header timeout
 		}
-		return &clientConn{Conn: c, tcp: tcp, release: sync.OnceFunc(release)}, nil
+		return cc, nil
 	}
 }
 

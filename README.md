@@ -67,6 +67,12 @@ Details for BUTT, Mixxx, Liquidsoap, AzuraCast and rootStation: [docs/encoders.m
 - **HTTPS by itself.** Certificates from Let's Encrypt are obtained and renewed without interrupting the stream.
 - **Several servers.** Edge servers share the listeners. When one fails, its listeners move to another.
 
+**Video**
+
+- **Radio or video** is chosen when a station is added. A video station takes H.264 and AAC from OBS Studio and others by RTMP,
+  encrypted (RTMPS) on the port of HTTPS, and serves low-latency HLS.
+- **Its own service.** Whatever happens to video, the radio streams go on.
+
 **For stations and their listeners**
 
 - **A web player** for every station, ready to paste into a web site.
@@ -158,6 +164,7 @@ hardware (the images start under emulation), servers in different data centres. 
 |---|---|
 | [Installation](docs/install.md) | Requirements, first start, updates, removal |
 | [Connecting encoders](docs/encoders.md) | BUTT, Mixxx, Liquidsoap, AzuraCast, rootStation |
+| [Video stations](docs/video.md) | Settings for OBS Studio, delay, bandwidth |
 | [Operation](docs/operations.md) | Backup and restore, settings, monitoring, many listeners |
 | [Several servers](docs/cluster.md) | Main server and edge servers |
 | [API](docs/api.md) | For your own programs |

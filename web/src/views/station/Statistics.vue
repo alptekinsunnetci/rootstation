@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { get } from '../../api'
 import type { Point } from '../../chart'
 import LineChart from '../../components/LineChart.vue'
 import ReportView from '../../components/ReportView.vue'
 import { t } from '../../i18n'
+import { isVideo } from '../../station'
 import type { Station } from '../../types'
 import { usePoll } from '../../ui'
 
 const props = defineProps<{ s: Station }>()
+const title = computed(() => (isVideo(props.s) ? t('Viewers over time') : t('Listeners over time')))
 const hours = ref(24)
 const points = ref<Point[]>()
 const step = ref(60)
@@ -24,7 +26,7 @@ watch(hours, refresh)
   <div class="stack">
     <section class="card">
       <div class="row between">
-        <h2>{{ t('Listeners over time') }}</h2>
+        <h2>{{ title }}</h2>
         <select v-model="hours" :aria-label="t('Period')">
           <option :value="6">{{ t('{0} hours', 6) }}</option>
           <option :value="24">{{ t('{0} hours', 24) }}</option>
@@ -33,10 +35,10 @@ watch(hours, refresh)
         </select>
       </div>
       <p v-if="error" class="note bad" role="alert">{{ error }}</p>
-      <LineChart v-if="points?.length" :points="points" :step="step" :label="t('Listeners over time')" />
+      <LineChart v-if="points?.length" :points="points" :step="step" :label="title" />
       <p v-else-if="points" class="empty">{{ t('No data yet. Figures appear a few minutes after the station goes on air.') }}</p>
     </section>
-    <ReportView :base="`/stations/${s.id}/report`" />
+    <ReportView :base="`/stations/${s.id}/report`" :video="isVideo(s)" />
   </div>
 </template>
 

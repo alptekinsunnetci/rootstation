@@ -25,6 +25,8 @@ import (
 	"rootstation.com/broadcast-server/internal/config"
 	"rootstation.com/broadcast-server/internal/engine"
 	"rootstation.com/broadcast-server/internal/media"
+	"rootstation.com/broadcast-server/internal/video"
+	"rootstation.com/broadcast-server/internal/videolink"
 )
 
 func TestMain(m *testing.M) {
@@ -69,7 +71,8 @@ func newEnv(t *testing.T, prepare ...func(mediaDir string)) *env {
 	for _, f := range prepare {
 		f(mediaDir)
 	}
-	ec := &config.Engine{Listen: []string{"127.0.0.1:0"}, ClusterListen: []string{"127.0.0.1:0"}, InternalSocket: filepath.Join(dir, "e.sock"), DataDir: filepath.Join(dir, "engine"), FallbackDir: filepath.Join(mediaDir, "fallback"), GeoDir: filepath.Join(mediaDir, "geo")}
+	ec := &config.Engine{Listen: []string{"127.0.0.1:0"}, ClusterListen: []string{"127.0.0.1:0"}, InternalSocket: filepath.Join(dir, "e.sock"), DataDir: filepath.Join(dir, "engine"), FallbackDir: filepath.Join(mediaDir, "fallback"), GeoDir: filepath.Join(mediaDir, "geo"),
+		VideoDir: filepath.Join(dir, "v"), RTMPListen: []string{"127.0.0.1:0"}}
 	if err := ec.SetDefaults("/"); err != nil {
 		t.Fatal(err)
 	}
@@ -81,16 +84,25 @@ func newEnv(t *testing.T, prepare ...func(mediaDir string)) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(e.Close)
+	vs, err := video.New(video.Config{ServerID: "srv1", DataDir: filepath.Join(dir, "video"), RunDir: ec.VideoDir, FilesDir: ec.FallbackDir, GeoDir: ec.GeoDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := vs.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(vs.Close)
 	ms := httptest.NewServer(media.New(mediaDir, 1).Handler())
 	t.Cleanup(ms.Close)
 
-	s, err := New(ctx, Config{DatabaseURL: base + name, EngineSocket: ec.InternalSocket, DataDir: filepath.Join(dir, "panel"), MediaDir: mediaDir,
+	s, err := New(ctx, Config{DatabaseURL: base + name, EngineSocket: ec.InternalSocket, VideoSocket: filepath.Join(ec.VideoDir, videolink.ControlSocket), DataDir: filepath.Join(dir, "panel"), MediaDir: mediaDir,
 		MediaURL: ms.URL, ServerID: "srv1", SetupCode: "kurulum"}, fstest.MapFS{"index.html": {Data: []byte("<html>panel")}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	run, cancel := context.WithCancel(ctx)
-	done := make(chan struct{}, 3)
+	done := make(chan struct{}, 4)
+	go func() { s.videoLoop(run); done <- struct{}{} }()
 	go func() { s.edgeLoop(run); done <- struct{}{} }()
 	go func() { s.syncLoop(run); done <- struct{}{} }()
 	go func() { s.filesLoop(run); done <- struct{}{} }()
@@ -98,9 +110,9 @@ func newEnv(t *testing.T, prepare ...func(mediaDir string)) *env {
 	t.Cleanup(func() {
 		srv.Close()
 		cancel()
-		<-done
-		<-done
-		<-done
+		for range cap(done) {
+			<-done
+		}
 		s.db.Close()
 	})
 	return &env{t, s, e, srv.URL, dir}

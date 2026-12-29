@@ -45,6 +45,7 @@ type Config struct {
 	Key       []byte
 	Location  *time.Location
 	Socket    string // engine API
+	Video     string // the same of the video service; empty: not installed
 	NTPServer string // empty turns the clock check off
 	Token     string // the panel authenticates with it
 	Roots     *x509.CertPool
@@ -56,8 +57,10 @@ type Service struct {
 	cfg    Config
 	store  *Store
 	engine *http.Client // on this server
+	video  *http.Client // nil: not installed
 	edges  map[Edge]*http.Client
 	silent map[string]time.Time // last contact with each edge, guarded by mu
+	quiet  time.Time            // last contact with the video service, guarded by mu
 
 	runMu   sync.Mutex // one step at a time
 	expired time.Time  // last look for expired files
@@ -103,15 +106,22 @@ type FileInfo struct {
 	Stamped  bool   `json:"stamped"`
 }
 
+func socketClient(path string) *http.Client {
+	return &http.Client{Timeout: time.Minute, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "unix", path)
+	}}}
+}
+
 func NewService(cfg Config) (*Service, error) {
 	st, err := OpenStore(cfg.Dir, cfg.Key, cfg.Location)
 	if err != nil {
 		return nil, err
 	}
 	s := &Service{cfg: cfg, store: st, poke: make(chan struct{}, 1), set: Settings{RetentionDays: 365},
-		engine: &http.Client{Timeout: time.Minute, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "unix", cfg.Socket)
-		}}}}
+		engine: socketClient(cfg.Socket)}
+	if cfg.Video != "" {
+		s.video = socketClient(cfg.Video)
+	}
 	if b, err := os.ReadFile(s.settingsPath()); err == nil {
 		n := st.aead.NonceSize()
 		if len(b) < n {
@@ -265,7 +275,20 @@ func (s *Service) pull(ctx context.Context, now time.Time) {
 			st.LastRead = now
 		}
 	})
+	if s.video == nil {
+		return
+	}
+	err = s.pullFrom(ctx, s.video, videoSource, now)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err == nil || s.quiet.IsZero() {
+		s.quiet = now
+	}
 }
+
+// videoSource is the name of the video service among the servers. None of them
+// can have it.
+const videoSource = "+video"
 
 // pullEdges does the same for the other servers of a cluster.
 func (s *Service) pullEdges(ctx context.Context, list []Edge, now time.Time) {
@@ -502,8 +525,10 @@ func (s *Service) Status() (*Status, error) {
 		for _, t := range s.silent {
 			late = late || time.Since(t) > 5*time.Minute
 		}
+		gone := s.video != nil && !s.quiet.IsZero() && time.Since(s.quiet) > 5*time.Minute
 		s.mu.Unlock()
 		warn(late, "edge_unreachable")
+		warn(gone, "video_unreachable")
 		warn(st.WriteError != "", "write_failed")
 		warn(st.ClockError == "" && (st.ClockOffset > 1 || st.ClockOffset < -1), "clock_off")
 		warn(st.ClockError != "", "clock_unchecked")

@@ -1,0 +1,531 @@
+package av
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	segmentMin   = 2 * Clock         // a segment ends at the first key frame after this
+	segmentMax   = 20 * Clock        // without a key frame the stream is not usable
+	partTarget   = Clock / 2         // low latency: parts of a segment
+	listedTime   = 24 * Clock        // at least this much is in the playlist
+	listedMin    = 6                 // and this many segments
+	keptMore     = 4                 // still served to players with an older playlist
+	partsFor     = 3                 // the last segments also list their parts
+	jump         = 10 * Clock        // a larger step in time is a new beginning
+	audioSlack   = Clock / 10        // smaller differences to the clock of the samples are rounding
+	maxSegBytes  = 128 << 20         // of one segment
+	maxPartItems = 4000              // samples of one part
+	startAt      = int64(10 * Clock) // sound may begin a little before the first picture
+)
+
+// ErrKeyframes ends a stream that players could not join.
+var ErrKeyframes = errors.New("no key frame for 20 seconds; set the keyframe interval of the encoder to 2 seconds")
+
+// Part is a piece of a segment that can be played before the segment is complete.
+type Part struct {
+	Data []byte
+	Dur  int64
+	Key  bool // starts with a key frame
+}
+
+// Segment is one HLS segment.
+type Segment struct {
+	Seq   uint64
+	Began time.Time
+	Dur   int64
+	Disc  bool // does not continue the one before
+	Head  *Head
+	Parts []*Part
+	Size  int
+	Done  bool
+
+	From int64 // time of its first picture in the clock of the source
+}
+
+// Head is the initialisation segment of all segments with the same format.
+type Head struct {
+	ID    uint64
+	Data  []byte
+	Video *Video
+	Audio *Audio
+}
+
+// Codecs is the value for the main playlist.
+func (h *Head) Codecs() string {
+	s := h.Video.Codec()
+	if h.Audio != nil {
+		s += "," + h.Audio.Codec()
+	}
+	return s
+}
+
+// Live cuts one stream into segments and keeps the last ones in memory.
+type Live struct {
+	// Finished is called without a lock for every complete segment.
+	Finished func(*Segment)
+
+	mu      sync.Mutex
+	segs    []*Segment // complete ones
+	cur     *Segment
+	head    *Head
+	next    uint64 // number of the next segment
+	heads   uint64
+	discs   uint64 // discontinuities that have left the playlist
+	frag    uint32
+	changed chan struct{} // closed and replaced with every new part
+	version uint64
+	cache   [2]struct {
+		version uint64
+		text    string
+	}
+	target  int   // announced longest segment in seconds, only grows within a stream
+	longest int64 // announced longest part
+
+	// Writer side, one goroutine.
+	open              bool  // a stream is running
+	from              int64 // source time that stands for base
+	base              int64 // of this stream in the time line of the segments
+	end               int64 // where the time line ends
+	wall              time.Time
+	video, audio      run
+	partFrom, partDur int64
+	held              *Packet // its duration is known when the next one comes
+	lastDur           int64
+	nextSound         int64 // in samples
+	keyAt             int64
+	keyEvery          int64
+	broken            bool // the next segment does not continue the last one
+
+	pictures int
+	seen     []mark
+}
+
+type mark struct {
+	at       time.Time
+	bytes    int
+	pictures int
+	dur      int64 // by the clock of the encoder
+}
+
+// NewLive numbers segments from the clock, so numbers keep growing after a restart.
+func NewLive() *Live {
+	return &Live{next: uint64(time.Now().Unix()), heads: uint64(time.Now().Unix()), changed: make(chan struct{}), target: 2, longest: partTarget, end: startAt}
+}
+
+// Write takes the next packet. Pictures before the first key frame are left out.
+func (l *Live) Write(p *Packet, v *Video, a *Audio, now time.Time) error {
+	if v == nil {
+		return nil
+	}
+	if l.open && (!v.Same(l.head.Video) || !a.Same(l.head.Audio)) {
+		l.Break()
+	}
+	if l.open {
+		at := p.DTS - l.from + l.base
+		if at < l.end-jump || at > l.end+jump {
+			l.Break()
+		}
+	}
+	if !l.open {
+		if !p.Video || !p.Key {
+			return nil
+		}
+		l.begin(p, v, a, now)
+	}
+	if !p.Video {
+		return l.sound(p)
+	}
+	return l.picture(p)
+}
+
+func (l *Live) begin(p *Packet, v *Video, a *Audio, now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.head == nil || !v.Same(l.head.Video) || !a.Same(l.head.Audio) {
+		l.heads++
+		l.head = &Head{ID: l.heads, Data: Header(v, a), Video: v, Audio: a}
+	}
+	l.open, l.from, l.base, l.wall = true, p.DTS, l.end, now
+	l.video, l.audio = run{id: videoTrack}, run{id: audioTrack}
+	l.held, l.lastDur, l.partDur, l.nextSound, l.keyAt, l.keyEvery = nil, Clock/30, 0, -1, p.DTS, 0
+	if len(l.segs) == 0 {
+		l.target, l.longest = 2, partTarget
+	}
+	l.start(p)
+}
+
+// start opens the segment that begins with the key frame p.
+func (l *Live) start(p *Packet) {
+	at := p.DTS - l.from
+	l.cur = &Segment{Seq: l.next, Began: l.wall.Add(time.Duration(at) * time.Second / Clock), Disc: l.broken, Head: l.head, From: p.DTS}
+	l.next++
+	l.broken = false
+	l.partFrom = at + l.base
+}
+
+func (l *Live) sound(p *Packet) error {
+	a := l.head.Audio
+	if a == nil {
+		return nil
+	}
+	at := (p.DTS - l.from + l.base) * int64(a.Rate) / Clock
+	if at < 0 {
+		return nil
+	}
+	if d := at - l.nextSound; l.nextSound < 0 || d > audioSlack*int64(a.Rate)/Clock {
+		l.nextSound = at
+		if n := len(l.audio.samples); n > 0 { // the last sound lasts until then
+			before := l.audio.base
+			for _, x := range l.audio.samples[:n-1] {
+				before += int64(x.dur)
+			}
+			l.audio.samples[n-1].dur = uint32(at - before)
+		}
+	} else if d < -audioSlack*int64(a.Rate)/Clock {
+		return nil // the same time once more
+	}
+	if len(l.audio.samples) == 0 {
+		l.audio.base = l.nextSound
+	}
+	if len(l.audio.samples) >= maxPartItems {
+		return ErrFormat
+	}
+	l.audio.samples = append(l.audio.samples, sample{data: p.Data, dur: uint32(a.Samples), key: true})
+	l.nextSound += int64(a.Samples)
+	return nil
+}
+
+func (l *Live) picture(p *Packet) error {
+	if h := l.held; h != nil {
+		if p.DTS <= h.DTS { // no two pictures at the same time
+			c := *p
+			c.DTS = h.DTS + 1
+			p = &c
+		}
+		l.lastDur = p.DTS - h.DTS
+		l.commit(h, l.lastDur)
+	}
+	at := p.DTS - l.from + l.base
+	if p.Key {
+		if d := p.DTS - l.keyAt; d > 0 {
+			l.mu.Lock()
+			l.keyEvery = d
+			l.mu.Unlock()
+		}
+		l.keyAt = p.DTS
+	}
+	switch began := l.cur.From - l.from + l.base; {
+	case p.Key && at-began >= segmentMin:
+		l.flush()
+		l.finish()
+		l.mu.Lock()
+		l.start(p)
+		l.mu.Unlock()
+	case at-began > segmentMax || l.cur.Size > maxSegBytes:
+		return ErrKeyframes
+	case len(l.video.samples) > 0 && l.partDur+l.lastDur > partTarget || len(l.video.samples) >= maxPartItems:
+		l.flush()
+	}
+	l.held = p
+	l.end = at + l.lastDur
+	return nil
+}
+
+func (l *Live) commit(p *Packet, dur int64) {
+	if len(l.video.samples) == 0 {
+		l.video.base = p.DTS - l.from + l.base
+	}
+	l.video.samples = append(l.video.samples, sample{data: p.Data, dur: uint32(dur), offset: int32(p.PTS - p.DTS), key: p.Key})
+	l.partDur += dur
+}
+
+// flush publishes what has been collected as a part.
+func (l *Live) flush() {
+	if len(l.video.samples) == 0 {
+		return
+	}
+	l.frag++
+	part := &Part{Data: fragment(l.frag, l.video, l.audio), Dur: l.partDur, Key: l.video.samples[0].key}
+	n := len(l.video.samples)
+	l.video.samples, l.audio.samples, l.partDur = nil, nil, 0
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.longest = max(l.longest, part.Dur)
+	l.cur.Parts = append(l.cur.Parts, part)
+	l.cur.Dur += part.Dur
+	l.cur.Size += len(part.Data)
+	now := time.Now()
+	l.pictures += n
+	l.seen = append(l.seen, mark{now, len(part.Data), n, part.Dur})
+	for len(l.seen) > 1 && now.Sub(l.seen[0].at) > 10*time.Second {
+		l.seen = l.seen[1:]
+	}
+	l.notify()
+}
+
+func (l *Live) notify() {
+	l.version++
+	close(l.changed)
+	l.changed = make(chan struct{})
+}
+
+// finish completes the current segment.
+func (l *Live) finish() {
+	l.mu.Lock()
+	s := l.cur
+	if l.cur = nil; len(s.Parts) == 0 {
+		l.broken = l.broken || s.Disc
+		l.mu.Unlock()
+		return
+	}
+	s.Done = true
+	l.target = max(l.target, int(math.Round(float64(s.Dur)/Clock)))
+	l.segs = append(l.segs, s)
+	if l.first() > keptMore {
+		if l.segs[0].Disc {
+			l.discs++
+		}
+		l.segs = append([]*Segment{}, l.segs[1:]...) // the old list would keep the dropped one in memory
+	}
+	l.notify()
+	l.mu.Unlock()
+	if l.Finished != nil {
+		l.Finished(s)
+	}
+}
+
+// first is the index of the first listed segment.
+func (l *Live) first() int {
+	var d int64
+	n := 0
+	for i := len(l.segs) - 1; i >= 0; i-- {
+		d += l.segs[i].Dur
+		if n++; n >= listedMin && d >= max(listedTime, int64(4*l.target)*Clock) {
+			return i
+		}
+	}
+	return 0
+}
+
+// Break ends the running stream; the next one starts with a discontinuity.
+func (l *Live) Break() {
+	if !l.open {
+		return
+	}
+	if l.held != nil {
+		l.commit(l.held, l.lastDur)
+		l.held = nil
+	}
+	l.flush()
+	l.finish()
+	l.mu.Lock()
+	l.open, l.broken, l.seen = false, true, nil
+	l.mu.Unlock()
+}
+
+// Reset forgets everything, because the broadcast is over. Numbers go on.
+func (l *Live) Reset() {
+	l.Break()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, s := range l.segs {
+		if s.Disc {
+			l.discs++
+		}
+	}
+	l.segs = nil
+	l.notify()
+}
+
+// Status describes the running stream.
+type Status struct {
+	Head     *Head
+	Kbps     int
+	FPS      float64
+	KeyEvery float64 // seconds between key frames
+}
+
+func (l *Live) Status() (s Status, ok bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.open || l.head == nil {
+		return s, false
+	}
+	s.Head, s.KeyEvery = l.head, float64(l.keyEvery)/Clock
+	if n := len(l.seen); n > 1 {
+		if d := l.seen[n-1].at.Sub(l.seen[0].at).Seconds(); d > 0.5 {
+			bytes, pictures, dur := 0, 0, int64(1)
+			for _, m := range l.seen[1:] {
+				bytes, pictures, dur = bytes+m.bytes, pictures+m.pictures, dur+m.dur
+			}
+			s.Kbps, s.FPS = int(float64(bytes)*8/1000/d+0.5), math.Round(float64(pictures)*Clock/float64(dur)*100)/100
+		}
+	}
+	return s, true
+}
+
+// Ready reports whether a player could start, and with which format and bit rate.
+func (l *Live) Ready() (h *Head, bandwidth int, ok bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.segs) == 0 {
+		return nil, 0, false
+	}
+	for _, s := range l.segs[l.first():] {
+		bandwidth = max(bandwidth, int(float64(s.Size)*8*Clock/float64(max(s.Dur, Clock/10))))
+	}
+	return l.segs[len(l.segs)-1].Head, bandwidth, true
+}
+
+// Wait blocks until part number part of segment seq exists; part -1 means the
+// whole segment. It reports false when done is closed first or seq is too far ahead.
+func (l *Live) Wait(done <-chan struct{}, seq uint64, part int) bool {
+	for {
+		l.mu.Lock()
+		last := l.next // of nothing yet
+		if l.cur != nil {
+			last = l.cur.Seq
+		}
+		ok := seq < last || l.cur != nil && seq == last && part >= 0 && part < len(l.cur.Parts)
+		ch := l.changed
+		far := seq > last+2
+		l.mu.Unlock()
+		if ok {
+			return true
+		}
+		if far {
+			return false
+		}
+		select {
+		case <-ch:
+		case <-done:
+			return false
+		}
+	}
+}
+
+// Playlist returns the media playlist, with parts for low latency if asked.
+// The addresses in it are relative.
+func (l *Live) Playlist(low bool) (string, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.segs) == 0 {
+		return "", false
+	}
+	c := &l.cache[0]
+	if low {
+		c = &l.cache[1]
+	}
+	if c.version != l.version || c.text == "" {
+		c.version, c.text = l.version, l.render(low)
+	}
+	return c.text, true
+}
+
+func seconds(t int64) string { return fmt.Sprintf("%.5f", float64(t)/Clock) }
+
+func (l *Live) render(low bool) string {
+	var b strings.Builder
+	first := l.first()
+	discs := l.discs
+	for _, s := range l.segs[:first] {
+		if s.Disc {
+			discs++
+		}
+	}
+	fmt.Fprintf(&b, "#EXTM3U\n#EXT-X-VERSION:9\n#EXT-X-TARGETDURATION:%d\n", l.target)
+	if low {
+		fmt.Fprintf(&b, "#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES,PART-HOLD-BACK=%s\n#EXT-X-PART-INF:PART-TARGET=%s\n", seconds(3*l.longest), seconds(l.longest))
+	}
+	fmt.Fprintf(&b, "#EXT-X-MEDIA-SEQUENCE:%d\n#EXT-X-DISCONTINUITY-SEQUENCE:%d\n#EXT-X-INDEPENDENT-SEGMENTS\n", l.segs[first].Seq, discs)
+	list := l.segs[first:]
+	if low && l.cur != nil {
+		list = append(list[:len(list):len(list)], l.cur)
+	}
+	var head *Head
+	for i, s := range list {
+		if s.Disc {
+			b.WriteString("#EXT-X-DISCONTINUITY\n")
+		}
+		if s.Head != head {
+			head = s.Head
+			fmt.Fprintf(&b, "#EXT-X-MAP:URI=\"init-%d.mp4\"\n", head.ID)
+		}
+		fmt.Fprintf(&b, "#EXT-X-PROGRAM-DATE-TIME:%s\n", s.Began.UTC().Format("2006-01-02T15:04:05.000Z"))
+		if low && i >= len(list)-partsFor {
+			for j, p := range s.Parts {
+				key := ""
+				if p.Key {
+					key = ",INDEPENDENT=YES"
+				}
+				fmt.Fprintf(&b, "#EXT-X-PART:DURATION=%s,URI=\"%d.%d.m4s\"%s\n", seconds(p.Dur), s.Seq, j, key)
+			}
+		}
+		if s.Done {
+			fmt.Fprintf(&b, "#EXTINF:%s,\n%d.m4s\n", seconds(s.Dur), s.Seq)
+		}
+	}
+	if low && l.cur != nil {
+		fmt.Fprintf(&b, "#EXT-X-PRELOAD-HINT:TYPE=PART,URI=\"%d.%d.m4s\"\n", l.cur.Seq, len(l.cur.Parts))
+	}
+	return b.String()
+}
+
+// Segment returns a complete segment, or nil.
+func (l *Live) Segment(seq uint64) *Segment {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, s := range l.segs {
+		if s.Seq == seq {
+			return s
+		}
+	}
+	return nil
+}
+
+// Part returns one part, or nil.
+func (l *Live) Part(seq uint64, i int) *Part {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	list := l.segs
+	if l.cur != nil {
+		list = append(list[:len(list):len(list)], l.cur)
+	}
+	for _, s := range list {
+		if s.Seq == seq && i >= 0 && i < len(s.Parts) {
+			return s.Parts[i]
+		}
+	}
+	return nil
+}
+
+// Head returns an initialisation segment that a listed segment still needs.
+func (l *Live) Head(id uint64) *Head {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.head != nil && l.head.ID == id {
+		return l.head
+	}
+	for _, s := range l.segs {
+		if s.Head.ID == id {
+			return s.Head
+		}
+	}
+	return nil
+}
+
+// Last returns the newest complete segment, or nil.
+func (l *Live) Last() *Segment {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if n := len(l.segs); n > 0 {
+		return l.segs[n-1]
+	}
+	return nil
+}

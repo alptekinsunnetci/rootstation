@@ -4,6 +4,7 @@ import { api } from '../../api'
 import Copy from '../../components/Copy.vue'
 import Icon from '../../components/Icon.vue'
 import { t } from '../../i18n'
+import { isVideo } from '../../station'
 import type { Station } from '../../types'
 import { useAction } from '../../ui'
 
@@ -21,9 +22,9 @@ const save = async () => (await run(() => api('PUT', `/stations/${props.s.id}/pa
     <form class="card stack" @submit.prevent="save">
       <h2>{{ t('Public page') }}</h2>
       <label class="check switch"
-        ><input v-model="f.enabled" type="checkbox" /><span>{{ t('Everyone can open the page') }}<br /><small>{{ t('With a large player, the current song, the last songs and your links.') }}</small></span></label
+        ><input v-model="f.enabled" type="checkbox" /><span>{{ t('Everyone can open the page') }}<br /><small>{{ isVideo(s) ? t('With a large player, your text and your links.') : t('With a large player, the current song, the last songs and your links.') }}</small></span></label
       >
-      <label class="check switch"
+      <label v-if="!isVideo(s)" class="check switch"
         ><input v-model="f.covers" type="checkbox" /><span>{{ t('Show covers of the songs') }}<br /><small>{{ t('The logo and the cover take turns. Your server sends the song titles to Deezer and Apple to find the covers; nothing about your listeners is sent.') }}</small></span></label
       >
       <label class="field">{{ t('About the station') }}<textarea v-model="f.about" rows="7" maxlength="4000"></textarea><small>{{ t('Plain text. An empty line begins a new paragraph.') }}</small></label>
