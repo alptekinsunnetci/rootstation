@@ -123,6 +123,7 @@ func serve(t *testing.T, check func(*Publisher) string) (addr string, got func()
 			return
 		}
 		defer c.Close()
+		c.(*net.TCPConn).SetReadBuffer(32 << 10)
 		c.SetDeadline(time.Now().Add(30 * time.Second))
 		if p, err = Accept(c); err != nil {
 			return
@@ -133,6 +134,7 @@ func serve(t *testing.T, check func(*Publisher) string) (addr string, got func()
 			return
 		}
 		p.Allow()
+		time.Sleep(200 * time.Millisecond) // a slow server still has much to read when the client is done
 		for {
 			m, rerr := p.Read()
 			if rerr != nil {

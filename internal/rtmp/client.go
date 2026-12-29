@@ -270,11 +270,21 @@ func (p *Client) Metadata(width, height int, fps float64, limit time.Duration) e
 	return p.Send(TypeData, 0, encodeAMF("@setDataFrame", "onMetaData", o), limit)
 }
 
-// Close ends the stream properly.
+// Close ends the stream properly. A connection that is closed at once throws away
+// what the other server has not read yet, so that server gets a moment to finish.
 func (p *Client) Close() {
+	defer p.c.Close()
 	p.c.SetWriteDeadline(time.Now().Add(time.Second))
 	p.send(0, "FCUnpublish", 6, nil)
 	p.send(0, "deleteStream", 7, nil, int(p.stream))
-	p.w.w.Flush()
-	p.c.Close()
+	if p.w.w.Flush() != nil {
+		return
+	}
+	if c, ok := p.c.(interface{ CloseWrite() error }); !ok || c.CloseWrite() != nil {
+		return
+	}
+	select {
+	case <-p.gone:
+	case <-time.After(2 * time.Second):
+	}
 }
