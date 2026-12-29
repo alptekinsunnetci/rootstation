@@ -56,6 +56,7 @@ services:
       SOURCE_CODE_URL: ${SOURCE_CODE_URL:-https://github.com/alptekinsunnetci/rootstation}
     volumes:
       - video-data:/var/lib/rootstation-video
+      - ${RECORD_DIR:-recordings}:/var/lib/rootstation-recordings
       - video-run:/run/rootstation-video
       - media:/var/lib/rootstation-media:ro
 
@@ -187,6 +188,7 @@ volumes:
   encoder-run:
   video-data:
   video-run:
+  recordings:
   panel-data:
   media:
   postgres:

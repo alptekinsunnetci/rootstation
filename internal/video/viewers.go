@@ -19,8 +19,9 @@ import (
 
 const (
 	maxSessions   = 100_000
-	perAddress    = 500             // even without a limit in the settings
-	kickedMinutes = 5 * time.Minute // a viewer who was sent away stays away for so long
+	perAddress    = 500              // even without a limit in the settings
+	recordingIdle = 90 * time.Second // players fetch recordings far ahead
+	kickedMinutes = 5 * time.Minute  // a viewer who was sent away stays away for so long
 )
 
 type viewers struct {
@@ -70,7 +71,7 @@ func (s *Service) touch(r *request, st *station, sid, kind string) (*viewer, err
 	switch mine := s.viewers.byAddr[addr]; {
 	case c.NoNewListeners:
 		return nil, errQuota
-	case over(s.viewers.n, snap.Limits.MaxViewers), over(st.viewers, c.MaxListeners), len(s.viewers.byKey) >= maxSessions,
+	case over(s.viewers.n, snap.Limits.MaxViewers), over(st.viewers+st.watching, c.MaxListeners), len(s.viewers.byKey) >= maxSessions,
 		snap.Limits.VideoMbps > 0 && s.rate.mbps.Load() >= int64(snap.Limits.VideoMbps):
 		return nil, errFull
 	case over(mine, snap.Limits.MaxListenersPerIP), mine >= perAddress:
@@ -80,8 +81,12 @@ func (s *Service) touch(r *request, st *station, sid, kind string) (*viewer, err
 	s.viewers.byKey[key] = v
 	s.viewers.byAddr[addr]++
 	s.viewers.n++
-	st.viewers++
-	st.peak, st.minPeak = max(st.peak, st.viewers), max(st.minPeak, st.viewers)
+	if kind == kindRecording {
+		st.watching++
+	} else {
+		st.viewers++
+		st.peak, st.minPeak = max(st.peak, st.viewers), max(st.minPeak, st.viewers)
+	}
 	if !snap.Limits.LogHLSRequests {
 		s.access.Append(v.access)
 	}
@@ -103,7 +108,11 @@ func (s *Service) end(key string, v *viewer, reason string) {
 		delete(s.viewers.byAddr, v.addr)
 	}
 	s.viewers.n--
-	v.st.viewers--
+	if v.kind == kindRecording {
+		v.st.watching--
+	} else {
+		v.st.viewers--
+	}
 	c := agent.Classify(v.agent)
 	// Times are cut to seconds, so that they do not lead to the access record.
 	s.stats.Append(events.Stat{Session: &events.Session{
@@ -130,7 +139,7 @@ func (s *Service) sweep(since time.Time) {
 			if since.IsZero() || time.Since(v.kicked) > kickedMinutes {
 				delete(s.viewers.byKey, key)
 			}
-		case since.IsZero() || v.last.Before(since):
+		case since.IsZero() || v.last.Before(since) && (v.kind != kindRecording || time.Since(v.last) > recordingIdle):
 			s.end(key, v, "hls_idle")
 		}
 	}

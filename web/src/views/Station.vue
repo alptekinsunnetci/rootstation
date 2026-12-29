@@ -16,6 +16,7 @@ import Listeners from './station/Listeners.vue'
 import Mounts from './station/Mounts.vue'
 import Page from './station/Page.vue'
 import Settings from './station/Settings.vue'
+import Recordings from './station/Recordings.vue'
 import Songs from './station/Songs.vue'
 import Statistics from './station/Statistics.vue'
 import VideoConnect from './station/VideoConnect.vue'
@@ -27,8 +28,9 @@ const { error, refresh } = usePoll(async (signal) => (s.value = await get<Statio
 
 const both: Record<string, Component> = { listeners: Listeners, statistics: Statistics, page: Page, settings: Settings }
 const radio: Record<string, Component> = { ...both, mounts: Mounts, songs: Songs }
+const tv: Record<string, Component> = { ...both, recordings: Recordings }
 const video = computed(() => !!s.value && isVideo(s.value))
-const view = computed(() => (video.value ? both : radio)[String(route.params.tab)] ?? (video.value ? VideoConnect : Connect))
+const view = computed(() => (video.value ? tv : radio)[String(route.params.tab)] ?? (video.value ? VideoConnect : Connect))
 </script>
 
 <template>
@@ -38,6 +40,7 @@ const view = computed(() => (video.value ? both : radio)[String(route.params.tab
       <PageHead :title="s.name" :text="main(s)?.title">
         <template #picture><Avatar :name="s.name" :size="44" /></template>
         <State :live="main(s)" :disabled="s.disabled" />
+        <span v-if="s.live?.recording" class="badge">{{ t('Recording now') }}</span>
         <span class="badge"><Icon :name="video ? 'video' : 'listeners'" />{{ video ? t('{0} viewers', num(audience(s))) : t('{0} listeners', num(audience(s))) }}</span>
       </PageHead>
       <p v-if="error" class="note bad" role="alert">{{ error }}</p>

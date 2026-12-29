@@ -48,3 +48,14 @@ export function videoProblem(code: string, limit: number): string {
   }
   return texts[code] ?? code
 }
+
+/** recordProblem explains why a broadcast is not being recorded. */
+export function recordProblem(code: string): string {
+  const texts: Record<string, string> = {
+    record_full: t('The space for recordings is used up, and all of them are marked “Keep”. Delete some, or ask your administrator for more.'),
+    disk_full: t('The disk of the server is almost full. Nothing is recorded until there is space again.'),
+    record_slow: t('The disk of the server was too slow. A few seconds are missing, and a new recording was started.'),
+    record_failed: t('The recording could not be written to the disk. The server log has the details.'),
+  }
+  return texts[code] ?? code
+}

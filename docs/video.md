@@ -54,6 +54,26 @@ slow lines need more.
 The player starts without sound when the browser does not allow sound before a click. Add `?autoplay=0` to the
 address of the player if it should wait for a click.
 
+## Recordings
+
+Switch on **Record** on the page **Recordings** of the station. From then on every broadcast is kept, also one that is
+running at that moment. If the encoder drops out and comes back within 30 seconds, it stays one recording. A new
+file begins after 12 hours, when the encoder changes the size of the picture, and when half of the space is used.
+Recordings under 10 seconds are not kept.
+
+- A recording can be shown on the public page, or watched only by people who have its address. The address of one that
+  is not public contains a key; pass it on only to those who should watch.
+- For a web site use the player with `?v=` and the last part of the address:
+  `https://stream.example.com/tv1/player?v=20260131-190000-1a2b3c4d`.
+- `https://stream.example.com/tv1/recordings.json` lists the public ones for your own pages.
+- **Download** gives the MP4 file as the encoder sent it.
+
+An administrator sets the space of each station, 20 GB for a new one: about 7 hours at 6 Mbps or 15 hours at 3 Mbps. When
+it is used up, the oldest recordings are deleted, but not those marked **Keep**. Nothing is recorded while less than 5 GB of the disk are
+free. People who watch recordings count for the limits below, but not as viewers of the broadcast.
+
+Recordings are not part of the [backup](operations.md#backup) of the panel. Those of a deleted station are removed after a week.
+
 ## How many viewers
 
 Video needs far more bandwidth than radio. By calculation:

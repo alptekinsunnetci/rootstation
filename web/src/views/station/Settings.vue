@@ -15,7 +15,7 @@ const { name, description, genre, url, metadata_charset, hls_enabled, player_acc
 const f = reactive({ name, description, genre, url, metadata_charset, hls_enabled, player_accent, player_background, player_mount, video: props.s.video && { low_latency: !!props.s.video.low_latency } })
 const video = isVideo(props.s)
 const extra = [48, 64, 96, 128, 192] // the media service knows these
-const a = reactive({ disabled: props.s.disabled, renditions: [...props.s.renditions], quotas: { ...props.s.quotas } })
+const a = reactive({ disabled: props.s.disabled, renditions: [...props.s.renditions], quotas: { ...props.s.quotas }, record_gb: props.s.video?.record_gb })
 const { busy, error, run } = useAction()
 const { busy: aBusy, error: aError, run: aRun } = useAction()
 const { busy: lBusy, error: lError, run: lRun } = useAction()
@@ -88,6 +88,7 @@ async function remove() {
         <label class="field">{{ video ? t('Most viewers (0 = no limit)') : t('Most listeners (0 = no limit)') }}<input v-model.number="a.quotas.max_listeners" type="number" min="0" required /></label>
         <label class="field">{{ t('Traffic per month in GB (0 = no limit)') }}<input v-model.number="a.quotas.monthly_traffic_gb" type="number" min="0" required /></label>
         <label class="field">{{ video ? t('Highest bit rate in kbps (0 = 50,000)') : t('Highest bit rate in kbps (0 = no limit)') }}<input v-model.number="a.quotas.max_bitrate_kbps" type="number" min="0" required /></label>
+        <label v-if="video" class="field">{{ t('Space for recordings in GB (0 = none)') }}<input v-model.number="a.record_gb" type="number" min="0" max="100000" required /></label>
         <label v-if="!video" class="field">{{ t('Number of mounts') }}<input v-model.number="a.quotas.max_mounts" type="number" min="1" required /></label>
         <fieldset v-if="!video" class="field">
           <legend>{{ t('Extra HLS qualities') }}</legend>

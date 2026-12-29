@@ -156,6 +156,14 @@ func (s *Service) route(w *counter, r *request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	if id, ok := strings.CutPrefix(rest, "v/"); ok {
+		s.watch(w, r, st, id)
+		return
+	}
+	if id, ok := strings.CutPrefix(rest, "rec/"); ok {
+		s.recordingMaster(w, r, st, strings.TrimSuffix(id, ".m3u8"))
+		return
+	}
 	switch rest {
 	case "":
 		s.page(w, r, st)
@@ -165,6 +173,8 @@ func (s *Service) route(w *counter, r *request) {
 		s.master(w, r, st)
 	case "status.json":
 		s.status(w, st)
+	case "recordings.json":
+		writeJSON(w, http.StatusOK, s.publicRecordings(st))
 	case "logo":
 		s.logo(w, r, st)
 	default:
@@ -206,7 +216,8 @@ func (s *Service) hls(w *counter, r *request, st *station, path string) {
 	sid, rest, _ := strings.Cut(path, "/")
 	quality, file, _ := strings.Cut(rest, "/")
 	r.access.Service = events.ServiceHLS
-	r.access.URL = "/" + st.id + "/hls/" + rest // the session id is secret
+	open, _, _ := strings.Cut(quality, "~") // the session id is secret, like the link of a recording
+	r.access.URL = "/" + st.id + "/hls/" + strings.TrimSuffix(open+"/"+file, "/")
 	if !s.validSession(sid) {
 		http.Error(w, "unknown session", http.StatusNotFound)
 		return
@@ -218,6 +229,10 @@ func (s *Service) hls(w *counter, r *request, st *station, path string) {
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if recordingRE.MatchString(open) {
+		s.recordingFile(w, r, st, sid, quality, file)
 		return
 	}
 	if quality != "main" {

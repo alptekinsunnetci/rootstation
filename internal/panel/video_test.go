@@ -147,6 +147,38 @@ func TestVideoStation(t *testing.T) {
 		return get("tv").TrafficBytes > 0
 	})
 
+	// Recording is switched on during the broadcast.
+	a.do("PUT", "/stations/tv/admin", m{"quotas": m{"max_mounts": 1, "max_bitrate_kbps": 8000}, "record_gb": 0}, 204, nil)
+	record := m{"record": true, "publish": true, "keep_days": 7}
+	a.do("PUT", "/stations/tv/recordings", record, 409, nil)
+	a.do("PUT", "/stations/tv/admin", m{"quotas": m{"max_mounts": 1, "max_bitrate_kbps": 8000}, "record_gb": 2}, 204, nil)
+	a.do("PUT", "/stations/tv/recordings", m{"record": true, "keep_days": -1}, 400, nil)
+	a.do("PUT", "/stations/r1/recordings", record, 404, nil)
+	a.do("PUT", "/stations/tv/recordings", record, 204, nil)
+	if v := get("tv").Video; !v.Record || !v.Publish || v.KeepDays != 7 || v.RecordGB != 2 || !v.LowLatency {
+		t.Fatalf("%+v", v)
+	}
+	var recs struct{ Recordings []recording }
+	files := func() []recording { a.do("GET", "/stations/tv/recordings", nil, 200, &recs); return recs.Recordings }
+	e.eventually("recording", func() bool { l := files(); return get("tv").Live.Recording && len(l) == 1 && l[0].Seconds > 11 })
+	rec := "/stations/tv/recordings/" + recs.Recordings[0].ID
+	a.do("DELETE", rec, nil, 409, nil)
+	a.do("GET", rec+"/file", nil, 404, nil)
+	record["record"] = false
+	a.do("PUT", "/stations/tv/recordings", record, 204, nil)
+	e.eventually("recording complete", func() bool { l := files(); return len(l) == 1 && l[0].Done })
+	a.do("PATCH", rec, m{"title": "İlk yayın", "keep": true}, 200, nil)
+	if l := files()[0]; l.Title != "İlk yayın" || !l.Keep || !l.Public || l.Link == "" {
+		t.Fatalf("%+v", l)
+	}
+	if b := a.do("GET", rec+"/file", nil, 200, nil); int64(len(b)) != recs.Recordings[0].Bytes || b[4:8] != "ftyp" {
+		t.Fatal(len(b), recs.Recordings[0].Bytes)
+	}
+	a.do("GET", "/stations/r1/recordings/"+recs.Recordings[0].ID+"/file", nil, 404, nil)
+	a.do("DELETE", "/stations/tv/recordings/x", nil, 404, nil)
+	a.do("DELETE", rec, nil, 204, nil)
+	a.do("DELETE", rec, nil, 404, nil)
+
 	// A new key ends the stream, and only the new one works.
 	var next struct {
 		Key string `json:"stream_key"`
@@ -171,6 +203,9 @@ func TestVideoStation(t *testing.T) {
 	a.do("PUT", "/stations/tv", in, 204, nil)
 	if get("tv").Video.LowLatency {
 		t.Fatal("a missing setting was changed")
+	}
+	if v := get("tv").Video; v.KeepDays != 7 || v.RecordGB != 2 {
+		t.Fatalf("other settings were changed: %+v", v)
 	}
 	a.do("PUT", "/stations/tv/admin", m{"quotas": m{"max_mounts": 1, "max_bitrate_kbps": 60_000}}, 400, nil)
 	a.do("PUT", "/settings/limits", m{"value": m{"video_mbps": -1}}, 400, nil)

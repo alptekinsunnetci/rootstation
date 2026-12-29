@@ -376,6 +376,11 @@ func (s *Server) Handler() http.Handler {
 	user("PUT /api/v1/stations/{id}/logo", (*call).logoUpload)
 	user("DELETE /api/v1/stations/{id}/logo", (*call).logoDelete)
 
+	user("GET /api/v1/stations/{id}/recordings", (*call).recordingList)
+	user("PUT /api/v1/stations/{id}/recordings", (*call).recordSettings)
+	user("PATCH /api/v1/stations/{id}/recordings/{recording}", (*call).recordingChange)
+	user("DELETE /api/v1/stations/{id}/recordings/{recording}", (*call).recordingDelete)
+	user("GET /api/v1/stations/{id}/recordings/{recording}/file", (*call).recordingFile)
 	user("PUT /api/v1/stations/{id}/page", (*call).stationPage)
 
 	user("GET /api/v1/stations/{id}/report", (*call).reportStation)

@@ -233,6 +233,10 @@ type Station struct {
 // Video are the settings of a video station.
 type Video struct {
 	LowLatency bool `json:"low_latency,omitempty"`
+	Record     bool `json:"record,omitempty"`    // keep every broadcast
+	Publish    bool `json:"publish,omitempty"`   // show new recordings on the page
+	KeepDays   int  `json:"keep_days,omitempty"` // 0: until the space is needed
+	RecordGB   int  `json:"record_gb,omitempty"` // space for all recordings of the station
 }
 
 // MaxVideoKbps is the largest bit rate that a video station can be allowed.

@@ -44,6 +44,7 @@ type Config struct {
 	RunDir    string // unix sockets
 	FilesDir  string // logos, written by the panel
 	GeoDir    string
+	RecordDir string // recordings; empty: a folder in DataDir
 	SourceURL string
 
 	SourceTimeout time.Duration // an encoder that is silent for so long is gone
@@ -67,6 +68,7 @@ type Service struct {
 	configHash atomic.Pointer[string]
 	stations   atomic.Pointer[map[string]*station]
 
+	library *library
 	viewers viewers
 	metrics counters
 	rate    rate
@@ -93,10 +95,16 @@ func New(cfg Config) (*Service, error) {
 	def(&cfg.SourceTimeout, 10*time.Second)
 	def(&cfg.Hold, 30*time.Second)
 	def(&cfg.Idle, 20*time.Second)
-	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
-		return nil, err
+	if cfg.RecordDir == "" {
+		cfg.RecordDir = filepath.Join(cfg.DataDir, "recordings")
+	}
+	for _, d := range []string{cfg.DataDir, cfg.RecordDir} {
+		if err := os.MkdirAll(d, 0o750); err != nil {
+			return nil, err
+		}
 	}
 	s := &Service{cfg: cfg, started: time.Now(), verifier: auth.NewVerifier(), geo: geo.Open(cfg.GeoDir)}
+	s.library = openLibrary(cfg.RecordDir)
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.viewers.byKey = map[string]*viewer{}
 	s.viewers.byAddr = map[netip.Prefix]int{}
@@ -259,6 +267,7 @@ func (s *Service) Start() error {
 	}
 	s.work.Go(func() { s.acceptEncoders(ln) })
 	s.work.Go(s.tick)
+	s.work.Go(s.cleanRecordings)
 	return nil
 }
 
@@ -290,10 +299,34 @@ func (s *Service) Close() {
 	case <-done:
 	case <-ctx.Done():
 	}
+	for _, st := range *s.stations.Load() {
+		st.rec.close()
+	}
 	s.sweep(time.Time{})
 	s.access.Close()
 	s.stats.Close()
 	s.geo.Close()
+}
+
+// cleanRecordings deletes old recordings.
+func (s *Service) cleanRecordings() {
+	t := time.NewTicker(10 * time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case now := <-t.C:
+			known := map[string]*config.Video{} // also of stations that are switched off
+			snap := s.snap.Load()
+			for i := range snap.Stations {
+				if st := &snap.Stations[i]; st.IsVideo() && st.Video != nil {
+					known[st.ID] = st.Video
+				}
+			}
+			s.library.clean(known, now)
+		}
+	}
 }
 
 // tick does what has to be done regularly.

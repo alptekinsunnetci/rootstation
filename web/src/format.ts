@@ -40,6 +40,13 @@ export function duration(seconds: number): string {
   return `${s} ${S}`
 }
 
+/** clock is a playing time such as 1:02:03. */
+export function clock(seconds: number): string {
+  const s = Math.floor(seconds)
+  const two = (n: number) => String(n).padStart(2, '0')
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`
+}
+
 export const since = (s: string) => duration((Date.now() - new Date(s).getTime()) / 1000)
 
 export function countryName(code: string): string {

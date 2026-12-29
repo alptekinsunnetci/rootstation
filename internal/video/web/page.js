@@ -2,8 +2,11 @@
 (() => {
   const el = (id) => document.getElementById(id);
   const lang = document.documentElement.lang;
+  for (const t of document.querySelectorAll('time[datetime]')) {
+    t.textContent = new Date(t.dateTime).toLocaleString(lang, { dateStyle: t.hasAttribute('data-long') ? 'long' : 'medium', timeStyle: 'short' });
+  }
   const state = el('state'), viewers = el('viewers'), name = document.title;
-  document.addEventListener('station', ({ detail: d }) => {
+  if (state) document.addEventListener('station', ({ detail: d }) => {
     state.hidden = false;
     state.textContent = d.online ? state.dataset.live : state.dataset.off;
     state.classList.toggle('live', d.online);
@@ -19,7 +22,7 @@
     hide = setTimeout(() => t.classList.remove('show'), 2500);
   }
   el('share').addEventListener('click', async () => {
-    const url = location.origin + location.pathname;
+    const url = location.origin + location.pathname + location.search;
     try {
       if (navigator.share) return await navigator.share({ title: name, url });
       await navigator.clipboard.writeText(url);

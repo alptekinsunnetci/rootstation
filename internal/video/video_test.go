@@ -293,7 +293,10 @@ func TestStreamFFmpeg(t *testing.T) {
 	if code, _ := r.get("/tv1/live.m3u8"); code != 200 {
 		t.Error("cut off at once:", code)
 	}
-	time.Sleep(300 * time.Millisecond) // the spool writes a moment later
+	r.wait("the records", func() bool { // the spool writes a moment later
+		access, _ := json.Marshal(r.records("access"))
+		return bytes.Contains(access, []byte(`"reason":"eof"`)) && strings.Count(fmt.Sprint(r.records("stats")), "session:") >= 3
+	})
 	secret := strings.Split(media, "/")[3]
 	for _, name := range []string{"access", "stats"} {
 		raw, _ := json.Marshal(r.records(name))

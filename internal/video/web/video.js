@@ -3,17 +3,19 @@
   const root = document.getElementById('video');
   const video = root.querySelector('video');
   const el = (id) => root.querySelector('#' + id);
-  const { station, low } = root.dataset;
+  const { station, low, source } = root.dataset; // source: address of a recording
+  const seek = el('seek');
   const say = root.dataset;
   const phone = /iP(hone|od)/.test(navigator.userAgent);
   const native = video.canPlayType('application/vnd.apple.mpegurl') && (phone || !(window.MediaSource || window.ManagedMediaSource));
 
-  let hls = null, online = false, wanted = !/[?&]autoplay=0\b/.test(location.search), failures = 0, timer = 0, session = '', started = false;
+  let at = 0; // where a recording goes on
+  let hls = null, online = Boolean(source), wanted = !source && !/[?&]autoplay=0\b/.test(location.search), failures = 0, timer = 0, session = '', started = false;
 
   const flag = (name, on) => root.classList.toggle(name, on);
   function show() {
     flag('off', !started || !online);
-    flag('ready', online && !started && !wanted); // waits for a click
+    flag('ready', online && !started && !wanted && (!source || !at)); // waits for a click
     flag('playing', !video.paused);
     flag('paused', video.paused && !wanted);
     flag('muted', video.muted || video.volume === 0);
@@ -53,6 +55,7 @@
   function again(message) {
     teardown();
     failures++;
+    if (source && failures > 5) { online = false; notice(say.gone, say.goneHint); return show(); }
     notice(message);
     timer = setTimeout(check, Math.min(1500 * failures, 12000));
     show();
@@ -66,7 +69,7 @@
   }
 
   async function start() {
-    const url = `/${station}/live.m3u8`;
+    const url = source || `/${station}/live.m3u8`;
     flag('wait', true);
     if (native) {
       root.dataset.way = 'native';
@@ -77,7 +80,7 @@
     try { await library(); } catch { return again(say.problem); }
     if (!window.Hls || !Hls.isSupported()) { video.src = url; return play(); }
     root.dataset.way = 'hls.js';
-    const h = hls = new Hls({ lowLatencyMode: true, backBufferLength: 60, maxLiveSyncPlaybackRate: 1.1, capLevelToPlayerSize: true });
+    const h = hls = new Hls({ capLevelToPlayerSize: true, backBufferLength: 60, ...(source ? { startPosition: at } : { lowLatencyMode: true, maxLiveSyncPlaybackRate: 1.1 }) });
     h.on(Hls.Events.MANIFEST_PARSED, () => { qualities(); play(); });
     h.on(Hls.Events.LEVEL_SWITCHED, qualities);
     h.on(Hls.Events.LEVEL_LOADING, (_, d) => { session = d.url.match(/\/hls\/([^/]+)\//)?.[1] ?? session; });
@@ -89,7 +92,7 @@
       if (e.type === Hls.ErrorTypes.MEDIA_ERROR && Date.now() - recovered > 10000) { recovered = Date.now(); return h.recoverMediaError(); }
       again(code === 503 ? say.busy : say.problem);
     });
-    h.loadSource(low === 'true' ? url + '?low=1' : url);
+    h.loadSource(low === 'true' && !source ? url + '?low=1' : url);
     h.attachMedia(video);
   }
 
@@ -108,6 +111,7 @@
 
   async function check() {
     clearTimeout(timer);
+    if (source) { if (wanted && !hls && !video.src) start(); return show(); }
     let d = null;
     try {
       const r = await fetch(`/${station}/status.json`, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
@@ -140,7 +144,8 @@
     wanted = video.paused;
     if (!wanted) { video.pause(); return show(); }
     if (!started && !hls && !video.src) return check();
-    toLive(); // live again, not where it was paused
+    if (!source) toLive(); // live again, not where it was paused
+    else if (video.ended) video.currentTime = 0;
     play();
     show();
   }
@@ -156,6 +161,29 @@
   }
 
   video.volume = 0.8;
+  const clock = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}` : Math.floor(s / 60)) + ':' + String(Math.floor(s) % 60).padStart(2, '0');
+  let dragging = false;
+  function position(t = video.currentTime) {
+    if (!source) return;
+    const whole = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : Number(say.seconds);
+    if (!dragging) { seek.max = Math.floor(whole); seek.value = t; }
+    seek.setAttribute('aria-valuetext', clock(t));
+    seek.style.setProperty('--at', `${100 * t / whole}%`);
+    el('time').textContent = `${clock(t)} / ${clock(whole)}`;
+  }
+  function jump(t) {
+    at = Math.max(0, t);
+    if (started) video.currentTime = Math.min(at, video.duration - 0.5);
+    else if (!wanted) { wanted = true; check(); }
+  }
+  if (source) {
+    seek.addEventListener('input', () => { dragging = true; position(Number(seek.value)); });
+    seek.addEventListener('change', () => { dragging = false; jump(Number(seek.value)); });
+    video.addEventListener('timeupdate', () => { if (started) { at = video.currentTime; if (!dragging) position(); } });
+    video.addEventListener('ended', () => { wanted = false; show(); });
+    video.addEventListener('loadedmetadata', () => { if (native && at) video.currentTime = at; });
+  }
+
   video.addEventListener('playing', () => { started = true; failures = 0; flag('wait', false); show(); });
   video.addEventListener('waiting', () => flag('wait', true));
   video.addEventListener('timeupdate', () => { if (!video.paused) flag('wait', false); follow(); });
@@ -181,7 +209,7 @@
   el('play').addEventListener('click', toggle);
   el('mute').addEventListener('click', () => mute());
   el('sound').addEventListener('click', () => mute(false));
-  el('live').addEventListener('click', () => { toLive(); if (video.paused) toggle(); });
+  el('live')?.addEventListener('click', () => { toLive(); if (video.paused) toggle(); });
   el('full').addEventListener('click', full);
   const volume = el('volume');
   volume.addEventListener('input', () => { video.volume = volume.value / 100; video.muted = volume.value === '0'; });
@@ -190,11 +218,12 @@
     el('small').addEventListener('click', () => (document.pictureInPictureElement ? document.exitPictureInPicture() : video.requestPictureInPicture()).catch(() => {}));
   }
   root.addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.altKey || e.metaKey || e.target.closest('input,select')) return;
+    if (e.ctrlKey || e.altKey || e.metaKey || e.target.closest('input:not(#seek),select')) return;
     const k = e.key.toLowerCase();
     if ((k === ' ' || k === 'k') && !e.target.closest('button')) toggle();
     else if (k === 'm') mute();
     else if (k === 'f') full();
+    else if (source && (k === 'arrowleft' || k === 'arrowright')) jump(video.currentTime + (k === 'arrowleft' ? -10 : 10));
     else return;
     e.preventDefault();
   });

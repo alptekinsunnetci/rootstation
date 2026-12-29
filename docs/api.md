@@ -34,7 +34,7 @@ the own password and second factor, creating or changing administrator accounts,
 | 401 | not signed in, or the key is wrong or has expired |
 | 403 | `forbidden`, `no_key` |
 | 404 | `not_found`: also for stations of others |
-| 409 | `no_passphrase`, `backup_running`, `exists`, `mount_quota`, `last_mount`, `station_id_used`, `video_station` (radio only), `video_missing`, `video_engine` (the service or engine for video is missing or too old) |
+| 409 | `no_passphrase`, `backup_running`, `exists`, `mount_quota`, `last_mount`, `station_id_used`, `video_station` (radio only), `recording_running`, `no_record_space`, `video_missing`, `video_engine` (the service or engine for video is missing or too old) |
 | 429 | `too_many`: too many failed attempts |
 | 502 | `engine`: the streaming engine does not answer |
 
@@ -82,6 +82,11 @@ api PUT /stations/radio1/admin '{"disabled":true,"renditions":[],"quotas":{"max_
 | `POST /stations/{id}/mounts` | `name`, `alias`, `max_listeners`, `fallback_mount`, `use_backup_file`, `fallback_title`, `hold_seconds`, `give_up_seconds` |
 | `PUT /stations/{id}/mounts/{mount}` | The same without a new `name` |
 | `DELETE /stations/{id}/mounts/{mount}` | |
+| `GET /stations/{id}/recordings` | [Recordings](video.md#recordings) of a video station: `id`, `title`, `public`, `keep`, `link` (key in the address of one that is not public), `began`, `seconds`, `bytes`, `width`, `height`, `done`; and `bytes` of all |
+| `PUT /stations/{id}/recordings` | `record`, `publish` (new ones are public), `keep_days` (0: until the space is needed) |
+| `PATCH /stations/{id}/recordings/{recording}` | `title`, `public`, `keep`; what is missing stays |
+| `DELETE /stations/{id}/recordings/{recording}` | Not while it is running (`recording_running`) |
+| `GET /stations/{id}/recordings/{recording}/file` | The MP4 file, also in parts (`Range`) |
 | `DELETE /stations/{id}/mounts/{mount}/source` | Disconnects the encoder; the mount of a video station is `video` |
 
 ### Listeners and statistics

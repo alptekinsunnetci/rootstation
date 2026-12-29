@@ -478,7 +478,9 @@ func (c *call) stationUpdate() error {
 		PlayerBackground string `json:"player_background"`
 		PlayerMount      string `json:"player_mount"`
 
-		Video *config.Video `json:"video,omitempty"` // only of video stations; missing: unchanged
+		Video *struct {
+			LowLatency bool `json:"low_latency"`
+		} `json:"video,omitempty"` // only of video stations; missing: unchanged
 	}
 	if err := c.read(&in); err != nil {
 		return err
@@ -494,7 +496,9 @@ func (c *call) stationUpdate() error {
 			return nil, invalid("unknown mount %q", in.PlayerMount)
 		}
 		if s.Kind == config.KindVideo && in.Video != nil {
-			if _, err := tx.Exec(c.ctx(), `UPDATE stations SET video = $2 WHERE id = $1`, s.ID, in.Video); err != nil {
+			v := *s.Video
+			v.LowLatency = in.Video.LowLatency
+			if err := saveVideo(c, tx, s.ID, &v); err != nil {
 				return nil, err
 			}
 		}
@@ -538,11 +542,22 @@ func (c *call) stationAdminUpdate() error {
 		Disabled   bool   `json:"disabled"`
 		Renditions []int  `json:"renditions"`
 		Quotas     quotas `json:"quotas"`
+		RecordGB   *int   `json:"record_gb,omitempty"` // only of video stations; missing: unchanged
 	}
 	if err := c.read(&in); err != nil {
 		return err
 	}
+	if in.RecordGB != nil && (*in.RecordGB < 0 || *in.RecordGB > maxRecordGB) {
+		return invalid("the space for recordings must be between 0 and %d GB", maxRecordGB)
+	}
 	err := c.change("station_quota", func(tx pgx.Tx, s *station) (any, error) {
+		if s.Kind == config.KindVideo && in.RecordGB != nil {
+			v := *s.Video
+			v.RecordGB = *in.RecordGB
+			if err := saveVideo(c, tx, s.ID, &v); err != nil {
+				return nil, err
+			}
+		}
 		_, err := tx.Exec(c.ctx(), `UPDATE stations SET disabled = $2, max_listeners = $3, max_mounts = $4, max_bitrate_kbps = $5, monthly_traffic_gb = $6, renditions = $7 WHERE id = $1`,
 			s.ID, in.Disabled, in.Quotas.MaxListeners, in.Quotas.MaxMounts, in.Quotas.MaxBitrateKbps, in.Quotas.MonthlyTrafficGB, append([]int{}, in.Renditions...))
 		return in, err

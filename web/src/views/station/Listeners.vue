@@ -67,7 +67,7 @@ const place = (l: Listener) => [l.city, l.country && countryName(l.country)].fil
             <th>{{ t('Player') }}</th>
             <th>{{ t('Place (approximate)') }}</th>
             <th>{{ t('Network') }}</th>
-            <th v-if="!isVideo(s)">{{ t('Mount') }}</th>
+            <th>{{ isVideo(s) ? t('Watches') : t('Mount') }}</th>
             <th v-if="several">{{ t('Server') }}</th>
             <th v-if="Object.keys(ips).length">{{ t('IP address') }}</th>
             <th class="n">{{ isVideo(s) ? t('Watching for') : t('Listening for') }}</th>
@@ -81,6 +81,7 @@ const place = (l: Listener) => [l.city, l.country && countryName(l.country)].fil
             <td :data-l="t('Place (approximate)')">{{ place(l) || '–' }}</td>
             <td :data-l="t('Network')">{{ l.as_org || '–' }}</td>
             <td v-if="!isVideo(s)" :data-l="t('Mount')">{{ l.mount }}{{ l.kind === 'hls' ? ' (HLS)' : '' }}</td>
+            <td v-else :data-l="t('Watches')">{{ l.kind === 'recording' ? t('Recording') : t('Live') }}</td>
             <td v-if="several" :data-l="t('Server')">{{ l.server }}</td>
             <td v-if="Object.keys(ips).length" :data-l="t('IP address')"><code :title="ips[l.id]?.agent">{{ ips[l.id]?.ip ?? '–' }}</code></td>
             <td class="n" :data-l="isVideo(s) ? t('Watching for') : t('Listening for')">{{ since(l.since) }}</td>

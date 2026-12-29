@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{.Station.Name}}</title>
+<title>{{.Title}}</title>
 {{with .Station.Description}}<meta name="description" content="{{.}}">{{end}}
 <meta property="og:type" content="video.other">
-<meta property="og:title" content="{{.Station.Name}}">
+<meta property="og:title" content="{{.Title}}">
 {{with .Station.Description}}<meta property="og:description" content="{{.}}">{{end}}
-<meta property="og:url" content="{{.Base}}/{{.Station.ID}}">
+{{if not .Rec}}<meta property="og:url" content="{{.Base}}/{{.Station.ID}}">{{end}}
 {{if .HasLogo}}<meta property="og:image" content="{{.Base}}/{{.Station.ID}}/logo">
 <link rel="icon" href="/{{.Station.ID}}/logo">{{else}}<link rel="icon" href="/player-assets/icon.svg" type="image/svg+xml">{{end}}
-<link rel="canonical" href="{{.Base}}/{{.Station.ID}}">
+{{if .Rec}}<meta name="robots" content="noindex">{{else}}<link rel="canonical" href="{{.Base}}/{{.Station.ID}}">{{end}}
 <link rel="stylesheet" href="/player-assets/page.css">
 <link rel="stylesheet" href="/video-assets/video.css">
 <style>:root{--accent:{{.Accent}};--on-accent:{{if .AccentLight}}#14161a{{else}}#fff{{end}}{{if .Background}};--bg:{{.Background}};color-scheme:{{if .Light}}light{{else}}dark{{end}}{{end}}}</style>
@@ -22,12 +22,20 @@
   <header class="about-tv">
     {{if .HasLogo}}<img src="/{{.Station.ID}}/logo" alt="" width="72" height="72">{{end}}
     <div>
-      <h1>{{.Station.Name}}</h1>
-      <p class="pills"><span class="pill state" id="state" data-live="{{.T.Live}}" data-off="{{.T.Off}}" hidden></span>{{with .Station.Genre}}<span class="pill">{{.}}</span>{{end}}<span class="pill" id="viewers" title="{{.T.Watching}}" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="line" d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg><b></b><span class="sr">{{.T.Watching}}</span></span></p>
+      {{if .Rec}}<h1>{{or .Rec.Title .T.Untitled}}</h1>
+      <p class="pills"><span class="pill"><time datetime="{{.Rec.Began.Format "2006-01-02T15:04:05Z"}}" data-long>{{.Rec.Began.Format "2006-01-02 15:04"}}</time></span><span class="pill">{{.Rec.Length}}</span>{{if .Station.Page.Enabled}}<a class="pill" href="/{{.Station.ID}}">{{.Station.Name}} · {{.T.OnAir}}</a>{{else}}<span class="pill">{{.Station.Name}}</span>{{end}}</p>
+      {{else}}<h1>{{.Station.Name}}</h1>
+      <p class="pills"><span class="pill state" id="state" data-live="{{.T.Live}}" data-off="{{.T.Off}}" hidden></span>{{with .Station.Genre}}<span class="pill">{{.}}</span>{{end}}<span class="pill" id="viewers" title="{{.T.Watching}}" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="line" d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg><b></b><span class="sr">{{.T.Watching}}</span></span></p>{{end}}
     </div>
     <div class="tools"><button id="share" type="button" data-copied="{{.T.Copied}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="line" d="M12 15V4m0 0L8 8m4-4 4 4M5 12v7h14v-7"/></svg><span>{{.T.Share}}</span></button></div>
   </header>
-  <div class="more{{if .LongAbout}} long{{end}}">
+  {{if .Recordings}}<section class="card records">
+    <h2>{{.T.Recordings}}</h2>
+    <ul>{{range .Recordings}}
+      <li{{if and $.Rec (eq .ID $.Rec.ID)}} class="now"{{end}}><a href="{{.Page}}"{{if and $.Rec (eq .ID $.Rec.ID)}} aria-current="page"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span class="what"><b>{{or .Title $.T.Untitled}}</b><time datetime="{{.Began.Format "2006-01-02T15:04:05Z"}}">{{.Began.Format "2006-01-02 15:04"}}</time></span><span class="long">{{.Length}}</span></a></li>{{end}}
+    </ul>
+  </section>{{end}}
+  {{if .Station.Page.Enabled}}<div class="more{{if .LongAbout}} long{{end}}">
     {{if or .Station.Description .Station.Page.About}}<section class="card">
       <h2>{{.T.About}}</h2>
       {{with .Station.Description}}<p>{{.}}</p>{{end}}
@@ -45,7 +53,7 @@
       <p class="dim">{{.T.Direct}}</p>
       <code>{{.Base}}/{{.Station.ID}}/live.m3u8</code>
     </section>
-  </div>
+  </div>{{end}}
 </main>
 <footer>{{.T.By}} <a href="https://rootstation.com" target="_blank" rel="noopener">rootStation Broadcast Server</a>{{with .SourceURL}} · <a href="{{.}}" target="_blank" rel="noopener">{{$.T.Source}}</a>{{end}}</footer>
 <div id="toast" role="status"></div>

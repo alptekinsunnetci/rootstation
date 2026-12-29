@@ -116,6 +116,8 @@ export function errorText(e: unknown): string {
     station_id_used: t('A deleted station had this short name. Choose another one, because its reports and records still carry it.'),
     video_missing: t('The video service is not installed on this server.'),
     video_engine: t('The streaming engine has to be updated before you can add a video station. You find this under System.'),
+    recording_running: t('This recording is still running. Switch recording off first.'),
+    no_record_space: t('Your administrator has not given this station any space for recordings.'),
     video_station: t('A video station does not have this.'),
     archive_off: t('The 5651 archive service is not installed.'),
     too_large: t('This file is too large. The limit is 200 MB for audio and 1 MB for pictures.'),

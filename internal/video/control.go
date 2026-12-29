@@ -36,6 +36,10 @@ type stationStatus struct {
 	Codecs    string   `json:"codecs,omitempty"`
 	Sound     bool     `json:"sound"`
 	Problem   *problem `json:"problem,omitempty"`
+
+	Recording     bool     `json:"recording"`
+	RecordProblem *problem `json:"record_problem,omitempty"`
+	Watching      int      `json:"recording_viewers"`
 }
 
 func (st *station) status() stationStatus {
@@ -50,10 +54,10 @@ func (st *station) status() stationStatus {
 		o.Bitrate, o.Width, o.Height, o.FPS, o.KeyEvery, o.Codecs, o.Sound = l.Kbps, v.Width, v.Height, l.FPS, l.KeyEvery, l.Head.Codecs(), l.Head.Audio != nil
 	}
 	st.mu.Lock()
-	o.Problem = st.problem
+	o.Problem, o.RecordProblem, o.Recording = st.problem, st.recProb, st.recording.Load()
 	st.mu.Unlock()
 	st.s.viewers.mu.Lock()
-	o.Listeners, o.HLS, o.Peak = st.viewers, st.viewers, st.peak
+	o.Listeners, o.HLS, o.Peak, o.Watching = st.viewers, st.viewers, st.peak, st.watching
 	st.s.viewers.mu.Unlock()
 	return o
 }
@@ -110,6 +114,7 @@ func (s *Service) controlHandler() http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	s.controlRecordings(mux)
 	mux.HandleFunc("GET /v1/spool/{name}", func(w http.ResponseWriter, r *http.Request) {
 		p := s.spool(r.PathValue("name"))
 		c, err := events.ParseCursor(r.URL.Query().Get("after"))

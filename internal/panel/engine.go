@@ -55,6 +55,10 @@ type engineMount struct {
 	Codecs    string        `json:"codecs,omitempty"`
 	Sound     bool          `json:"sound,omitempty"`
 	Problem   *videoProblem `json:"problem,omitempty"`
+
+	Recording     bool          `json:"recording,omitempty"`
+	RecordProblem *videoProblem `json:"record_problem,omitempty"`
+	Watching      int           `json:"recording_viewers,omitempty"`
 }
 
 // videoProblem is why the last encoder was refused or cut off.

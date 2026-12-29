@@ -45,6 +45,7 @@ type station struct {
 	src     *source
 	idle    time.Time // when viewers are told that the stream is over; zero: it runs or is over
 	problem *problem
+	recProb *problem
 	removed bool
 
 	viewers  int // guarded by viewers.mu
@@ -52,6 +53,10 @@ type station struct {
 	minPeak  int
 	bytesOut atomic.Int64
 	bytesIn  atomic.Int64
+
+	watching  int // recordings, guarded by viewers.mu
+	rec       *recorder
+	recording atomic.Bool
 }
 
 // problem is the last reason why an encoder was refused or cut off. The panel
@@ -77,6 +82,8 @@ type source struct {
 func (s *Service) newStation(c *config.Station) *station {
 	st := &station{id: c.ID, s: s, live: av.NewLive()}
 	st.cfg.Store(c)
+	st.rec = newRecorder(st)
+	st.live.Finished = st.rec.add
 	return st
 }
 
@@ -84,6 +91,15 @@ func (st *station) note(code string) {
 	st.mu.Lock()
 	st.problem = &problem{time.Now().UTC().Truncate(time.Second), code}
 	st.mu.Unlock()
+}
+
+// recordProblem remembers why recording does not work; empty: it does.
+func (st *station) recordProblem(code string) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.recProb = nil; code != "" {
+		st.recProb = &problem{time.Now().UTC().Truncate(time.Second), code}
+	}
 }
 
 func (src *source) kick(reason string) {
@@ -112,6 +128,7 @@ func (st *station) remove() {
 		<-src.done
 	}
 	st.live.Reset()
+	st.rec.close()
 	st.s.endViewers(st, "station_removed")
 }
 
@@ -153,6 +170,7 @@ func (st *station) tick(now time.Time) {
 	st.mu.Unlock()
 	if over {
 		st.live.Reset()
+		st.rec.add(nil)
 		slog.Info("the video stream is over", "station", st.id)
 	}
 }
