@@ -76,7 +76,7 @@ Details for BUTT, Mixxx, Liquidsoap, AzuraCast and rootStation: [docs/encoders.m
 
 **For the people who run it**
 
-- **Panel in English and Turkish** for server administrators and station owners, with quotas, two-factor sign-in and
+- **Panel in English and Turkish** for server administrators and station owners, with quotas, two-factor sign-in (optional or required) and
   an activity log.
 - **Statistics** by country, city, network, player and song, with PDF and CSV reports. They contain no IP addresses.
 - **Encrypted backups** by schedule, also to an S3 storage in another place.
@@ -145,7 +145,7 @@ The software is new. Try it next to your present server first.
 | Encrypted backup, sent to an S3 storage (versitygw) and restored into a new installation | same contents |
 | Edge server stopped with a listening browser | it moves to another server |
 
-**Not tested yet:** iPhone and Android devices, rootStation Studio as an encoder, commercial S3 providers, backups of many gigabytes, arm64
+**Not tested yet:** rootStation Studio as an encoder, commercial S3 providers, backups of many gigabytes, arm64
 hardware (the images start under emulation), servers in different data centres. Reports are welcome.
 
 ## Documentation

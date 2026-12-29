@@ -33,6 +33,7 @@ const names = (): Record<string, string> => ({
   password_changed: t('Password changed'),
   totp_enabled: t('Two-factor sign-in turned on'),
   totp_disabled: t('Two-factor sign-in turned off'),
+  recovery_renewed: t('New recovery codes made'),
   user_created: t('User added'),
   user_updated: t('User changed'),
   user_deleted: t('User deleted'),

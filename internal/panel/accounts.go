@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"image/png"
 	"net/http"
 	"net/mail"
 	"slices"
@@ -34,6 +33,9 @@ type user struct {
 	TOTP     bool     `json:"totp_enabled"`
 	Disabled bool     `json:"disabled"`
 	Stations []string `json:"stations"`
+	// MustTOTP: the administrator requires the second factor from this user.
+	MustTOTP     bool `json:"totp_required"`
+	RecoveryLeft int  `json:"recovery_codes_left"`
 
 	hash, secret string
 	lastStep     int64
@@ -44,11 +46,14 @@ func (u *user) admin() bool { return u.Role == "admin" }
 
 const userColumns = `u.id, u.email, u.name, u.role, u.totp_enabled, u.disabled,
 	coalesce((SELECT array_agg(station_id ORDER BY station_id) FROM station_owners o WHERE o.user_id = u.id), '{}'),
+	coalesce((SELECT value->>'two_factor' = 'all' OR value->>'two_factor' = 'admins' AND u.role = 'admin' FROM settings WHERE key = 'accounts'), false),
 	u.password_hash, u.totp_secret, u.totp_last_step, u.recovery_codes`
 
 func scanUser(r pgx.Row) (*user, error) {
 	u := &user{}
-	return u, r.Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.TOTP, &u.Disabled, &u.Stations, &u.hash, &u.secret, &u.lastStep, &u.recovery)
+	err := r.Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.TOTP, &u.Disabled, &u.Stations, &u.MustTOTP, &u.hash, &u.secret, &u.lastStep, &u.recovery)
+	u.RecoveryLeft = len(u.recovery)
+	return u, err
 }
 
 var errSignIn = fail(http.StatusUnauthorized, "sign_in", "sign in first")
@@ -84,6 +89,17 @@ func signedIn(next handler) handler {
 		}
 		c.User = u
 		c.W.Header().Set("X-Rsbs-Account", "user:"+strconv.FormatInt(u.ID, 10))
+		return next(c)
+	}
+}
+
+// enrolled refuses everything to a user who still has to set up the second
+// factor that the administrator requires. API keys cannot have one.
+func enrolled(next handler) handler {
+	return func(c *call) error {
+		if c.User.MustTOTP && !c.User.TOTP && !c.Key {
+			return fail(http.StatusForbidden, "totp_setup", "set up two-factor sign-in first")
+		}
 		return next(c)
 	}
 }
@@ -357,15 +373,11 @@ func (c *call) changePassword() error {
 	if err != nil {
 		return err
 	}
-	keep := []byte{}
-	if ck, err := c.R.Cookie(sessionCookie); err == nil {
-		keep = tokenHash(ck.Value)
-	}
 	err = c.tx(func(tx pgx.Tx) error {
 		if _, err := tx.Exec(c.ctx(), `UPDATE users SET password_hash = $2 WHERE id = $1`, c.User.ID, h); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(c.ctx(), `DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2`, c.User.ID, keep); err != nil {
+		if err := c.endOtherSessions(tx); err != nil {
 			return err
 		}
 		// Whoever knew the password or had a session may have made keys.
@@ -380,6 +392,15 @@ func (c *call) changePassword() error {
 	return c.done()
 }
 
+func (c *call) endOtherSessions(tx pgx.Tx) error {
+	keep := []byte{}
+	if ck, err := c.R.Cookie(sessionCookie); err == nil {
+		keep = tokenHash(ck.Value)
+	}
+	_, err := tx.Exec(c.ctx(), `DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2`, c.User.ID, keep)
+	return err
+}
+
 func (c *call) totpStart() error {
 	if c.User.TOTP {
 		return fail(http.StatusConflict, "totp_on", "two-factor sign-in is already on")
@@ -388,15 +409,13 @@ func (c *call) totpStart() error {
 	if _, err := c.S.db.Exec(c.ctx(), `UPDATE users SET totp_secret = $2, totp_last_step = 0 WHERE id = $1`, c.User.ID, c.S.box.seal(secret)); err != nil {
 		return err
 	}
-	code, err := qr.Encode(totpURI(secret, c.User.Email), qr.M)
+	uri := totpURI(secret, c.User.Email)
+	code, err := qr.Encode(uri, qr.M)
 	if err != nil {
 		return err
 	}
-	var b bytes.Buffer
-	if err := png.Encode(&b, code.Image()); err != nil {
-		return err
-	}
-	return c.json(map[string]string{"secret": strings.ToUpper(secret), "qr": "data:image/png;base64," + base64.StdEncoding.EncodeToString(b.Bytes())})
+	// Not code.Image: it ignores the scale and draws a code too small to read.
+	return c.json(map[string]string{"secret": strings.ToUpper(secret), "uri": uri, "qr": "data:image/png;base64," + base64.StdEncoding.EncodeToString(code.PNG())})
 }
 
 func (c *call) totpEnable() error {
@@ -412,14 +431,12 @@ func (c *call) totpEnable() error {
 	if c.User.TOTP || secret == "" || !ok {
 		return fail(http.StatusBadRequest, "totp_wrong", "wrong code")
 	}
-	var plain, hashed []string
-	for range 8 {
-		t := randomToken(10)
-		plain = append(plain, t[:5]+"-"+t[5:])
-		hashed = append(hashed, base64.RawStdEncoding.EncodeToString(tokenHash(t)))
-	}
+	plain, hashed := newRecoveryCodes()
 	err = c.tx(func(tx pgx.Tx) error {
 		if _, err := tx.Exec(c.ctx(), `UPDATE users SET totp_enabled = true, totp_last_step = $2, recovery_codes = $3 WHERE id = $1`, c.User.ID, step, hashed); err != nil {
+			return err
+		}
+		if err := c.endOtherSessions(tx); err != nil { // they were opened with the password alone
 			return err
 		}
 		return c.audit(tx, "totp_enabled", c.User.Email, nil)
@@ -430,7 +447,44 @@ func (c *call) totpEnable() error {
 	return c.json(map[string]any{"recovery_codes": plain})
 }
 
+func newRecoveryCodes() (plain, hashed []string) {
+	for range 8 {
+		t := randomToken(10)
+		plain = append(plain, t[:5]+"-"+t[5:])
+		hashed = append(hashed, base64.RawStdEncoding.EncodeToString(tokenHash(t)))
+	}
+	return plain, hashed
+}
+
+// recoveryRenew replaces all recovery codes.
+func (c *call) recoveryRenew() error {
+	var in struct{ Password string }
+	if err := c.read(&in); err != nil {
+		return err
+	}
+	if !c.User.TOTP {
+		return fail(http.StatusConflict, "totp_needed", "turn on two-factor sign-in first")
+	}
+	if err := c.confirmPassword(in.Password); err != nil {
+		return err
+	}
+	plain, hashed := newRecoveryCodes()
+	err := c.tx(func(tx pgx.Tx) error {
+		if _, err := tx.Exec(c.ctx(), `UPDATE users SET recovery_codes = $2 WHERE id = $1 AND totp_enabled`, c.User.ID, hashed); err != nil {
+			return err
+		}
+		return c.audit(tx, "recovery_renewed", c.User.Email, nil)
+	})
+	if err != nil {
+		return err
+	}
+	return c.json(map[string]any{"recovery_codes": plain})
+}
+
 func (c *call) totpDisable() error {
+	if c.User.MustTOTP {
+		return fail(http.StatusConflict, "totp_forced", "the administrator requires two-factor sign-in")
+	}
 	var in struct{ Password string }
 	if err := c.read(&in); err != nil {
 		return err

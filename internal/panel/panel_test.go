@@ -454,7 +454,7 @@ func TestOwnerSeesOnlyOwnStations(t *testing.T) {
 	k.key = key.Key
 	k.do("GET", "/stations/benim", nil, 200, nil)
 	k.do("GET", "/users", nil, 403, nil)
-	for _, r := range [][2]string{{"POST", "/api-keys"}, {"DELETE", "/api-keys/1"}, {"PUT", "/me/password"}, {"POST", "/me/totp"}, {"PUT", "/me/totp"}, {"DELETE", "/me/totp"}} {
+	for _, r := range [][2]string{{"POST", "/api-keys"}, {"DELETE", "/api-keys/1"}, {"PUT", "/me/password"}, {"POST", "/me/totp"}, {"PUT", "/me/totp"}, {"DELETE", "/me/totp"}, {"POST", "/me/recovery-codes"}} {
 		if b := k.do(r[0], r[1], m{}, 403, nil); !strings.Contains(b, "no_key") {
 			t.Fatal(r, b)
 		}

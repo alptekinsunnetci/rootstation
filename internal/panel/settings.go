@@ -50,6 +50,10 @@ type generalSettings struct {
 	Timezone string `json:"timezone"` // days in reports begin at midnight here
 }
 
+type accountSettings struct {
+	TwoFactor string `json:"two_factor"` // who must use it: "" (nobody), "admins" or "all"
+}
+
 // defaultHome is the page at / of the stream domain until the administrator writes another.
 //
 //go:embed home.html
@@ -69,6 +73,7 @@ type settings struct {
 	Law5651   lawSettings       `json:"law5651"`
 	Home      homeSettings      `json:"home"`
 	Backup    backup.Settings   `json:"backup"`
+	Accounts  accountSettings   `json:"accounts"`
 }
 
 func defaultSettings() *settings {
@@ -83,7 +88,7 @@ func defaultSettings() *settings {
 }
 
 func (s *settings) sections() map[string]any {
-	return map[string]any{"general": &s.General, "limits": &s.Limits, "tls": &s.TLS, "retention": &s.Retention, "geo": &s.Geo, "law5651": &s.Law5651, "home": &s.Home, "backup": &s.Backup}
+	return map[string]any{"general": &s.General, "limits": &s.Limits, "tls": &s.TLS, "retention": &s.Retention, "geo": &s.Geo, "law5651": &s.Law5651, "home": &s.Home, "backup": &s.Backup, "accounts": &s.Accounts}
 }
 
 func (s *settings) validate() error {
@@ -104,6 +109,9 @@ func (s *settings) validate() error {
 		if p, err := url.Parse(u); err != nil || p.Scheme != "http" && p.Scheme != "https" || p.Host == "" {
 			return invalid("invalid timestamp service address")
 		}
+	}
+	if a := s.Accounts.TwoFactor; a != "" && a != "admins" && a != "all" {
+		return invalid("unknown value for two_factor")
 	}
 	if err := s.Backup.Validate(); err != nil {
 		return invalid("%v", err)
@@ -252,6 +260,9 @@ func (c *call) settingsPut() error {
 				continue
 			}
 			*now = c.S.box.seal(*now)
+		}
+		if c.Key && s.Accounts != old.Accounts {
+			return errNoKey
 		}
 		if s.Backup != old.Backup { // backups can be read elsewhere or deleted by a change
 			if c.Key {

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Route } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { addStation, admin, encoder, fits, shots, totp, watch } from './helpers'
 
@@ -140,7 +140,7 @@ test('two-factor sign-in and the 5651 package', async ({ page, browser }) => {
   await page.goto('/account')
   await page.getByRole('button', { name: 'Aç', exact: true }).click()
   const secret = (await page.locator('form code').first().textContent())!
-  await page.getByLabel('Kod', { exact: true }).fill(totp(secret, -1))
+  await page.getByLabel('Uygulamanın gösterdiği kodu gir').fill(totp(secret, -1))
   await page.getByRole('button', { name: 'Aç', exact: true }).click()
   await expect(page.locator('pre')).toHaveText(/^(\w{5}-\w{5}\s*){8}$/)
 
@@ -170,5 +170,59 @@ test('two-factor sign-in and the 5651 package', async ({ page, browser }) => {
   await p.getByLabel('Doğrulama uygulamandaki kod').fill(totp(secret, 1))
   await p.getByRole('button', { name: 'Giriş yap' }).click()
   await expect(p.getByRole('heading', { name: 'İstasyonlar' })).toBeVisible()
+  await ctx.close()
+})
+
+test('a user has to set up the second factor that the administrator requires', async ({ page, browser }) => {
+  const r = await page.request.post('/api/v1/users', { headers: { 'X-Requested-With': 'rsbs' }, data: { email: 'zorunlu@example.com', role: 'owner', password: 'baska-bir-sifre', stations: [] } })
+  expect(r.status()).toBe(201)
+  await page.goto('/users')
+  await expect(page.getByLabel('Kimler kullanmak zorunda?')).toHaveValue('')
+  await fits(page)
+  await page.screenshot({ path: `${shots}/kullanicilar.png`, fullPage: true })
+
+  const ctx = await browser.newContext({ storageState: undefined, locale: 'tr-TR', viewport: { width: 390, height: 844 } })
+  const own = await ctx.newPage()
+  const problems = watch(own, [/401/])
+  // The other tests share this server, so only this browser is told that it is required.
+  const required = async (route: Route) => {
+    const res = await route.fetch()
+    await route.fulfill({ response: res, json: { ...(await res.json()), totp_required: true } })
+  }
+  await own.route('**/api/v1/login', required)
+  await own.route('**/api/v1/me', required)
+  const url = (process.env.PANEL_URL ?? 'http://127.0.0.1:8080').replace(/\/$/, '')
+  await own.goto(url + '/about')
+  await own.getByLabel('E-posta adresi').fill('zorunlu@example.com')
+  await own.getByLabel('Şifre').fill('baska-bir-sifre')
+  await own.getByRole('button', { name: 'Giriş yap' }).click()
+  await expect(own.getByText('Bu sunucunun yöneticisi girişte ikinci bir adım istiyor')).toBeVisible()
+  await own.goto(url + '/account')
+  await expect(own).toHaveURL(/two-factor/)
+  await own.getByRole('button', { name: 'Aç', exact: true }).click()
+  const secret = (await own.locator('form code').first().textContent())!
+  await expect(own.getByRole('link', { name: 'Uygulama bu cihazda: aç' })).toHaveAttribute('href', /^otpauth:\/\/totp\//)
+  await fits(own)
+  await own.screenshot({ path: `${shots}/iki-asama-kur.png`, fullPage: true })
+  await own.getByLabel('Uygulamanın gösterdiği kodu gir').fill(totp(secret, -1))
+  await own.getByRole('button', { name: 'Aç', exact: true }).click()
+  await expect(own.locator('pre')).toHaveText(/^(\w{5}-\w{5}\s*){8}$/)
+  const file = own.waitForEvent('download')
+  await own.getByRole('button', { name: 'Dosya olarak kaydet' }).click()
+  expect((await file).suggestedFilename()).toBe('recovery-codes.txt')
+  await fits(own)
+  await own.screenshot({ path: `${shots}/iki-asama-kodlar.png`, fullPage: true })
+  await own.getByRole('button', { name: 'Kodları sakladım, devam et' }).click()
+  await expect(own).toHaveURL(/account/)
+  await expect(own.getByText('Yönetici zorunlu tuttuğu için kapatamazsın.')).toBeVisible()
+  await expect(own.getByRole('button', { name: 'Kapat', exact: true })).toHaveCount(0)
+  await own.locator('section', { hasText: 'İki aşamalı giriş' }).getByLabel('Şifren').fill('baska-bir-sifre')
+  await own.getByRole('button', { name: 'Yeni kurtarma kodları' }).click()
+  await expect(own.locator('pre')).toHaveText(/^(\w{5}-\w{5}\s*){8}$/)
+  await own.setViewportSize({ width: 1280, height: 800 })
+  await own.reload()
+  await own.getByRole('button', { name: 'Hesap menüsü' }).click()
+  await own.screenshot({ path: `${shots}/iki-asama-hesap.png` })
+  expect(problems).toEqual([])
   await ctx.close()
 })

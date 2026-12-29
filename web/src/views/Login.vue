@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api, ApiError, get, session, type User } from '../api'
+import { api, ApiError, get, inside, session, type User } from '../api'
 import { lang, languages, setLang, t } from '../i18n'
 import { useAction } from '../ui'
 
@@ -21,11 +21,6 @@ onMounted(() =>
   }),
 )
 
-const target = computed(() => {
-  const to = String(route.query.to ?? '/')
-  return to.startsWith('/') && !to.startsWith('//') ? to : '/'
-})
-
 const signIn = () =>
   run(async () => {
     try {
@@ -38,7 +33,7 @@ const signIn = () =>
       f.code = ''
       throw e
     }
-    router.replace(target.value)
+    router.replace(inside(route.query.to))
   })
 
 const setUp = () =>

@@ -18,6 +18,8 @@ export interface User {
   name: string
   role: 'admin' | 'owner'
   totp_enabled: boolean
+  totp_required: boolean
+  recovery_codes_left: number
   disabled: boolean
   stations: string[]
 }
@@ -25,6 +27,15 @@ export interface User {
 export const session = reactive({ user: null as User | null, loaded: false })
 
 export const isAdmin = () => session.user?.role === 'admin'
+
+/** The administrator requires a second factor that this user has not set up yet. */
+export const mustEnroll = () => !!session.user?.totp_required && !session.user.totp_enabled
+
+/** inside returns the page to open after signing in, never another web site. */
+export function inside(to: unknown): string {
+  const p = String(to ?? '/')
+  return p.startsWith('/') && !/^\/[/\\]/.test(p) ? p : '/'
+}
 
 function init(method: string, body?: unknown, signal?: AbortSignal): RequestInit {
   const headers: Record<string, string> = { 'X-Requested-With': 'rsbs' }
@@ -47,6 +58,7 @@ async function send(method: string, path: string, body?: unknown, signal?: Abort
   if (r.ok) return r
   const e = (await r.json().catch(() => null))?.error
   if (r.status === 401 && e?.code === 'sign_in') session.user = null
+  if (e?.code === 'totp_setup' && session.user) session.user = { ...session.user, totp_required: true, totp_enabled: false }
   throw new ApiError(r.status, e?.code ?? 'http', e?.message ?? r.statusText)
 }
 
@@ -112,6 +124,8 @@ export function errorText(e: unknown): string {
     no_passphrase: t('Choose a passphrase for the backups first.'),
     backup_running: t('A backup is already being made.'),
     totp_on: t('Two-factor sign-in is already on.'),
+    totp_setup: t('Set up two-factor sign-in first.'),
+    totp_forced: t('The administrator requires it, so you cannot turn it off.'),
   }
   return texts[e.code] ?? explain(e.message)
 }

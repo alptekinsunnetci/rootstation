@@ -6,7 +6,8 @@ Please do not open a public issue for a security hole. Write to [destek@rootstat
 
 ## What you have to do
 
-- Turn on two-factor sign-in for every administrator.
+- Require two-factor sign-in, at least for administrators: panel → **Users → Who must use it**. Users who have not set it
+  up yet can do nothing else in the panel until they have. API keys are not affected; delete those you do not need.
 - Keep `.env`, `secrets/` and backups private. Whoever has them has everything.
 - Leave port 8080 on `127.0.0.1` and open 8444 only between your own servers.
 - Use TLS for encoders (port 443). On port 8000 the source password can be read on the way.

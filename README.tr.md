@@ -76,7 +76,7 @@ BUTT, Mixxx, Liquidsoap, AzuraCast ve rootStation için ayrıntılar: [docs/enco
 
 **İşletenler için**
 
-- **Türkçe ve İngilizce panel:** Sunucu yöneticisi ve istasyon sahibi rolleri, kotalar, iki aşamalı giriş, işlem kaydı.
+- **Türkçe ve İngilizce panel:** Sunucu yöneticisi ve istasyon sahibi rolleri, kotalar, iki aşamalı giriş (isteğe bağlı veya zorunlu), işlem kaydı.
 - **İstatistik:** Ülke, şehir, ağ, player ve şarkı bazında; PDF ve CSV raporlarıyla. IP adresi içermez.
 - **Şifreli yedek:** Panelden zamanlanır, istersen başka yerdeki bir S3 deposuna da gider.
 - **[API](docs/api.md):** Panelin yaptığı her şey için.
@@ -146,7 +146,7 @@ Yazılım yenidir. Önce mevcut sunucunun yanında dene.
 | Şifreli yedeğin bir S3 deposuna (versitygw) gönderilmesi ve yeni bir kuruluma geri yüklenmesi | içerik aynı |
 | Tarayıcı dinlerken kenar sunucunun durması | başka sunucuya geçiyor |
 
-**Henüz denenmedi:** iPhone ve Android cihazlar, yayın programı olarak rootStation Studio, ticari S3 sağlayıcıları, çok büyük yedekler,
+**Henüz denenmedi:** yayın programı olarak rootStation Studio, ticari S3 sağlayıcıları, çok büyük yedekler,
 arm64 donanım (imajlar öykünücüde açılıyor), farklı veri merkezlerindeki sunucular. Deneyenlerin bildirimi işe yarar.
 
 ## Belgeler

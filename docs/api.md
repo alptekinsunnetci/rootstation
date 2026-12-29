@@ -103,6 +103,7 @@ api PUT /stations/radio1/admin '{"disabled":true,"renditions":[],"quotas":{"max_
 | `PUT /users/{id}` | The same; an empty `password` keeps the old one; `reset_totp` removes the second factor |
 | `DELETE /users/{id}` | |
 | `GET /me`, `GET /api-keys` | For everybody: the own account and keys |
+| `POST`, `PUT`, `DELETE /me/totp`, `POST /me/recovery-codes` | Set up, turn on (`code`) and off (`password`) two-factor sign-in; new recovery codes (`password`). Not with a key. Until it is set up where it is required, everything else answers `403 totp_setup` |
 
 ## Server, for administrators
 
@@ -110,7 +111,7 @@ api PUT /stations/radio1/admin '{"disabled":true,"renditions":[],"quotas":{"max_
 |---|---|
 | `GET /system` | Certificates, warnings, waiting records, last automatic deletion |
 | `PUT /system/engine-update` | `at`: time at which a prepared engine starts, at most one month from now, or `null`; or `now`: `true` |
-| `GET /settings`, `PUT /settings/{section}` | `{"value": {…}, "reason": "…"}`. Sections: `general`, `limits`, `tls`, `retention`, `geo`, `law5651`, `home` (`html`: the page at `/` of the stream domain, at most 256 KB, empty for the built-in page; `directory`: list of the public pages at `/stations`), `backup`. Retention times need a reason. `backup` needs `password` and a person who signs in. |
+| `GET /settings`, `PUT /settings/{section}` | `{"value": {…}, "reason": "…"}`. Sections: `general`, `accounts` (`two_factor`: `""`, `admins` or `all` must use two-factor sign-in; not with a key), `limits`, `tls`, `retention`, `geo`, `law5651`, `home` (`html`: the page at `/` of the stream domain, at most 256 KB, empty for the built-in page; `directory`: list of the public pages at `/stations`), `backup`. Retention times need a reason. `backup` needs `password` and a person who signs in. |
 | `GET /backups`, `POST /backups` | List with state; make one now |
 | `DELETE /backups/{id}`, `POST /backups/{id}/download` | Both need `password`. The second gives a `ticket` for `GET /backups/download/{ticket}`, valid for 2 hours |
 | `GET /blocks`, `POST /blocks`, `DELETE /blocks/{id}` | `prefix` (address or range), `reason`, `hours` |

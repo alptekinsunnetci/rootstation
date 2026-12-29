@@ -2,8 +2,8 @@
 import Icon from '../components/Icon.vue'
 import Avatar from '../components/Avatar.vue'
 import PageHead from '../components/PageHead.vue'
-import { onMounted, reactive, ref } from 'vue'
-import { api, get, session, type User } from '../api'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { api, get, mustEnroll, session, type User } from '../api'
 import Modal from '../components/Modal.vue'
 import { t } from '../i18n'
 import type { Station } from '../types'
@@ -15,7 +15,21 @@ const { busy, error, run } = useAction()
 const load = async () => {
   ;[users.value, stations.value] = await Promise.all([get<User[]>('/users'), get<Station[]>('/stations')])
 }
-onMounted(() => run(load))
+const rule = ref('')
+onMounted(() =>
+  run(async () => {
+    await load()
+    rule.value = (await get<{ accounts: { two_factor: string } }>('/settings')).accounts.two_factor
+  }),
+)
+const { busy: ruleBusy, error: ruleError, run: runRule } = useAction()
+const saveRule = () =>
+  runRule(async () => {
+    await api('PUT', '/settings/accounts', { value: { two_factor: rule.value } })
+    session.user = await get<User>('/me') // it may be the turn of this user, too
+    if (!mustEnroll()) await load()
+  }, t('Saved'))
+const missing = computed(() => users.value?.filter((u) => u.totp_required && !u.totp_enabled && !u.disabled).length ?? 0)
 
 const editing = ref<User | 'new' | null>(null)
 const f = reactive({ email: '', name: '', role: 'owner', password: '', disabled: false, stations: [] as string[], reset_totp: false })
@@ -59,7 +73,7 @@ const stationNames = (u: User) => u.stations.map((id) => stations.value.find((s)
             <td><div class="who"><Avatar :name="u.name || u.email" round /><div>{{ u.name || u.email }}<br v-if="u.name" /><small v-if="u.name">{{ u.email }}</small></div></div></td>
             <td :data-l="t('Role')"><div class="row">{{ u.role === 'admin' ? t('Administrator') : t('Station owner') }}<span v-if="u.disabled" class="badge bad">{{ t('Blocked') }}</span></div></td>
             <td :data-l="t('Stations')">{{ u.role === 'admin' ? t('All') : stationNames(u) || '–' }}</td>
-            <td :data-l="t('Two-factor sign-in')"><span class="badge" :class="{ good: u.totp_enabled }">{{ u.totp_enabled ? t('On') : t('Off') }}</span></td>
+            <td :data-l="t('Two-factor sign-in')"><span class="badge" :class="{ good: u.totp_enabled, warn: !u.totp_enabled && u.totp_required }">{{ u.totp_enabled ? t('On') : u.totp_required ? t('Not set up yet') : t('Off') }}</span></td>
             <td class="actions">
               <button class="plain" @click="edit(u)">{{ t('Edit') }}</button>
               <button v-if="u.id !== session.user?.id" class="plain danger" :disabled="busy" @click="remove(u)">{{ t('Delete') }}</button>
@@ -68,6 +82,26 @@ const stationNames = (u: User) => u.stations.map((id) => stations.value.find((s)
         </tbody>
       </table>
     </section>
+
+    <form v-if="users" class="card split" @submit.prevent="saveRule">
+      <div class="about">
+        <h2>{{ t('Two-factor sign-in') }}</h2>
+        <p>{{ t('Besides the password, a code from the phone is needed. All users can turn it on under My account; here you can require it.') }}</p>
+      </div>
+      <div class="stack fields">
+        <label class="field"
+          >{{ t('Who must use it') }}
+          <select v-model="rule">
+            <option value="">{{ t('Nobody, everyone decides alone') }}</option>
+            <option value="admins">{{ t('Administrators') }}</option>
+            <option value="all">{{ t('All users') }}</option></select
+          ><small>{{ t('Those who have not set it up yet can do nothing else in the panel until they have. Streams and API keys keep working.') }}</small></label
+        >
+        <p v-if="missing" class="note warn">{{ t('Still missing: {0}', missing) }}</p>
+        <p v-if="ruleError" class="note bad" role="alert">{{ ruleError }}</p>
+        <div><button class="primary" :disabled="ruleBusy">{{ t('Save') }}</button></div>
+      </div>
+    </form>
 
     <Modal v-if="editing" :title="editing === 'new' ? t('Add user') : t('Edit user')" @close="editing = null">
       <form class="stack" @submit.prevent="save">

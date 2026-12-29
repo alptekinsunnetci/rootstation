@@ -52,7 +52,7 @@ The script writes two things that you must keep private: `.env` with the databas
 ## First steps in the panel
 
 1. Open the panel address, enter the setup code and create your administrator account.
-2. Turn on two-factor sign-in under your name.
+2. Turn on two-factor sign-in under your name, and require it for others under **Users** if you like.
 3. **Add station**. The id becomes part of the address and cannot be changed: `stream.example.com/radio1/canli`.
 4. Copy the password that is shown. It is shown only once, but you can make a new one at any time.
 5. Create an account for the station owner under **Users** and tick the station. They see only their own.

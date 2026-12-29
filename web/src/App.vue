@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api, errorText, session } from './api'
+import { api, errorText, mustEnroll, session } from './api'
 import Avatar from './components/Avatar.vue'
 import Finder from './components/Finder.vue'
 import Icon from './components/Icon.vue'
@@ -14,6 +14,7 @@ import { question, toast, toasts } from './ui'
 
 const route = useRoute()
 const router = useRouter()
+const bare = computed(() => ['/login', '/two-factor'].includes(route.path)) // pages without the menu
 const section = computed(() => sections.value.find((s) => holds(route.path, s)))
 const themes = computed<[Theme, string][]>(() => [
   ['auto', t('Automatic')],
@@ -33,6 +34,7 @@ watch(
   () => session.user,
   (u) => {
     if (!u && route.path !== '/login') router.push({ path: '/login', query: { to: route.fullPath } })
+    else if (mustEnroll() && !bare.value) router.push({ path: '/two-factor', query: { to: route.fullPath } })
   },
 )
 
@@ -49,7 +51,7 @@ async function logout() {
 </script>
 
 <template>
-  <div v-if="session.user && route.path !== '/login'" class="shell">
+  <div v-if="session.user && !bare" class="shell">
     <header class="top">
       <RouterLink to="/" class="brand" aria-label="rootStation Broadcast Server"><img src="/logo.svg" alt="" width="46" height="20" /><span>rootStation</span></RouterLink>
       <Finder />
@@ -61,6 +63,7 @@ async function logout() {
             <div><strong>{{ session.user.name || session.user.email }}</strong><small v-if="session.user.name">{{ session.user.email }}</small></div>
           </div>
           <RouterLink to="/account" class="item"><Icon name="person" />{{ t('My account') }}</RouterLink>
+          <RouterLink to="/account" class="item"><Icon name="shield" />{{ t('Two-factor sign-in') }}<span class="badge" :class="session.user.totp_enabled ? 'good' : 'warn'">{{ session.user.totp_enabled ? t('On') : t('Off') }}</span></RouterLink>
           <RouterLink to="/about" class="item"><Icon name="info" />{{ t('About') }}</RouterLink>
           <div class="item theme" role="group" :aria-label="t('Appearance')">
             <Icon name="theme" />
@@ -176,6 +179,13 @@ async function logout() {
 }
 a.item:hover {
   background: var(--sunken);
+}
+.item > .icon {
+  width: 20px;
+  height: 20px;
+}
+.item .badge {
+  margin-left: auto;
 }
 .theme button {
   flex: 1;

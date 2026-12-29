@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import PageHead from '../components/PageHead.vue'
 import { onMounted, reactive, ref } from 'vue'
-import { api, get, session, type User } from '../api'
+import { api, get, session } from '../api'
 import Copy from '../components/Copy.vue'
+import TwoFactor from '../components/TwoFactor.vue'
 import { when } from '../format'
 import { lang, languages, setLang, t } from '../i18n'
 import { ask, useAction } from '../ui'
@@ -15,27 +16,6 @@ async function changePassword() {
   keys.value = []
   made.value = ''
 }
-
-const start = ref<{ secret: string; qr: string }>()
-const code = ref('')
-const recovery = ref<string[]>()
-const offPassword = ref('')
-const { busy, error, run } = useAction()
-const reload = async () => (session.user = await get<User>('/me'))
-const begin = () => run(async () => (start.value = await api('POST', '/me/totp')))
-const enable = () =>
-  run(async () => {
-    recovery.value = (await api<{ recovery_codes: string[] }>('PUT', '/me/totp', { code: code.value })).recovery_codes
-    start.value = undefined
-    await reload()
-  })
-const disable = () =>
-  run(async () => {
-    await api('DELETE', '/me/totp', { password: offPassword.value })
-    offPassword.value = ''
-    recovery.value = undefined
-    await reload()
-  }, t('Two-factor sign-in turned off'))
 
 interface Key {
   id: number
@@ -70,27 +50,7 @@ async function removeKey(x: Key) {
     <div class="cols">
       <section class="card stack">
         <h2>{{ t('Two-factor sign-in') }}</h2>
-        <p v-if="error" class="note bad" role="alert">{{ error }}</p>
-        <template v-if="recovery">
-          <p>{{ t('It is on. Keep these recovery codes in a safe place; each works once if you lose your phone. They are shown only now.') }}</p>
-          <pre class="code">{{ recovery.join('\n') }}</pre>
-        </template>
-        <form v-if="session.user?.totp_enabled" class="stack" @submit.prevent="disable">
-          <p v-if="!recovery">{{ t('On. You need a code from your phone to sign in.') }}</p>
-          <label class="field">{{ t('Your password') }}<input v-model="offPassword" type="password" required autocomplete="current-password" /></label>
-          <div><button class="danger" :disabled="busy">{{ t('Turn off') }}</button></div>
-        </form>
-        <form v-else-if="start" class="stack" @submit.prevent="enable">
-          <p>{{ t('Scan this with an authenticator app, then enter the code it shows.') }}</p>
-          <img :src="start.qr" :alt="t('QR code')" width="200" height="200" />
-          <Copy :text="start.secret" />
-          <label class="field">{{ t('Code') }}<input v-model="code" required autocomplete="one-time-code" inputmode="numeric" /></label>
-          <div><button class="primary" :disabled="busy">{{ t('Turn on') }}</button></div>
-        </form>
-        <div v-else>
-          <p>{{ t('Off. Protects your account even if somebody learns your password.') }}</p>
-          <button class="primary" :disabled="busy" @click="begin">{{ t('Turn on') }}</button>
-        </div>
+        <TwoFactor />
       </section>
 
       <form class="card stack" @submit.prevent="changePassword">

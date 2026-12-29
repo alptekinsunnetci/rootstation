@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { isAdmin, session } from './api'
+import { isAdmin, mustEnroll, session } from './api'
 import { t } from './i18n'
 import { toast } from './ui'
 import Overview from './views/Overview.vue'
@@ -11,6 +11,7 @@ export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/login', component: Login },
+    { path: '/two-factor', component: () => import('./views/TwoFactorSetup.vue') },
     { path: '/', component: Overview },
     { path: '/stations/:id/:tab?', component: () => import('./views/Station.vue') },
     { path: '/about', component: () => import('./views/About.vue') },
@@ -39,6 +40,8 @@ router.onError((_, to) => {
 router.beforeEach((to) => {
   if (to.path === '/login') return session.user ? '/' : true
   if (!session.user) return { path: '/login', query: to.path === '/' ? {} : { to: to.fullPath } }
+  if (to.path === '/two-factor') return mustEnroll() ? true : '/'
+  if (mustEnroll()) return { path: '/two-factor', query: to.path === '/' ? {} : { to: to.fullPath } }
   if (to.meta.admin && !isAdmin()) return '/'
   return true
 })

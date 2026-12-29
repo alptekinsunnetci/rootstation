@@ -325,8 +325,10 @@ func (s *Server) wrap(h handler) http.HandlerFunc {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	public := func(p string, h handler) { mux.HandleFunc(p, s.wrap(h)) }
-	user := func(p string, h handler) { mux.HandleFunc(p, s.wrap(signedIn(h))) }
-	admin := func(p string, h handler) { mux.HandleFunc(p, s.wrap(signedIn(adminOnly(h)))) }
+	// early is what a user can do before setting up a required second factor.
+	early := func(p string, h handler) { mux.HandleFunc(p, s.wrap(signedIn(h))) }
+	user := func(p string, h handler) { early(p, enrolled(h)) }
+	admin := func(p string, h handler) { user(p, adminOnly(h)) }
 	// An API key that got into wrong hands must not give access that outlives it.
 	person := func(p string, h handler) { user(p, noKey(h)) }
 
@@ -334,12 +336,13 @@ func (s *Server) Handler() http.Handler {
 	public("GET /api/v1/setup", (*call).setupState)
 	public("POST /api/v1/setup", (*call).setup)
 	public("POST /api/v1/login", (*call).login)
-	user("POST /api/v1/logout", (*call).logout)
-	user("GET /api/v1/me", (*call).me)
+	early("POST /api/v1/logout", (*call).logout)
+	early("GET /api/v1/me", (*call).me)
 	person("PUT /api/v1/me/password", (*call).changePassword)
-	person("POST /api/v1/me/totp", (*call).totpStart)
-	person("PUT /api/v1/me/totp", (*call).totpEnable)
+	early("POST /api/v1/me/totp", noKey((*call).totpStart))
+	early("PUT /api/v1/me/totp", noKey((*call).totpEnable))
 	person("DELETE /api/v1/me/totp", (*call).totpDisable)
+	person("POST /api/v1/me/recovery-codes", (*call).recoveryRenew)
 
 	user("GET /api/v1/overview", (*call).overview)
 	user("GET /api/v1/stations", (*call).stationList)
