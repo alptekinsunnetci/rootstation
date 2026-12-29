@@ -36,10 +36,12 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags "-s -w -X rootstation.com/broadcast-server/internal/engine.Version=$VERSION -X rootstation.com/broadcast-server/internal/video.Version=$VERSION -X main.version=$VERSION" \
       -o /out/ ./cmd/... && setcap cap_net_bind_service=+ep /out/engine
 # New volumes take over owner and mode of these directories.
+# These stay empty: at the first start Docker copies what is in them to the new volumes,
+# for several containers at once, and may fail over that.
 RUN for d in rootstation rootstation-panel rootstation-video rootstation-recordings rootstation-media rootstation-archive rootstation-backup; do mkdir -p -m 700 /rootfs/var/lib/$d; done && \
     mkdir -p -m 750 /rootfs/run/rootstation /rootfs/run/rootstation-media /rootfs/run/rootstation-video /rootfs/run/rootstation-transcode /rootfs/run/rootstation-forward && chmod 750 /rootfs/var/lib/rootstation-media && \
     mkdir -m 700 /rootfs/backups && \
-    (cd /rootfs/var/lib/rootstation-media && mkdir -m 750 fallback geo uploads) && chown -R 10001:10001 /rootfs/backups /rootfs/var/lib /rootfs/run/rootstation* && mkdir -p -m 1777 /rootfs/tmp
+    chown -R 10001:10001 /rootfs/backups /rootfs/var/lib /rootfs/run/rootstation* && mkdir -p -m 1777 /rootfs/tmp
 
 FROM alpine:3.23 AS certs
 RUN apk add --no-cache ca-certificates
