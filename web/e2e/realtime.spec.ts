@@ -69,8 +69,10 @@ test('WebRTC shows the picture within a second', async ({ page }) => {
     await page.screenshot({ path: `${shots}/webrtc-ayar.png`, fullPage: true })
 
     // Pause and go on: live again at once.
+    await viewer.locator('#video').hover({ position: { x: 100, y: 100 } })
     await viewer.locator('#play').click()
     await viewer.waitForTimeout(3000)
+    await viewer.locator('#video').hover({ position: { x: 120, y: 120 } })
     await viewer.locator('#play').click()
     await viewer.waitForTimeout(1500)
     expect(await behind(viewer)).toBeLessThan(1)
@@ -143,6 +145,21 @@ test('HLS takes over where WebRTC does not work', async ({ page }) => {
     await other.goto(`${base}/${id}`)
     await expect.poll(() => at(other), { timeout: 25_000 }).toBeGreaterThan(2)
     expect(await way(other)).toBe('hls.js')
+
+    // Somebody who watches by WebRTC goes on when the encoder begins with them.
+    cam.stop()
+    await other.close()
+    await page.waitForTimeout(1000)
+    cam = camera(key)
+    await offered(id)
+    const last = await page.context().newPage()
+    await last.goto(`${base}/${id}`)
+    await expect.poll(() => at(last), { timeout: 25_000 }).toBeGreaterThan(1)
+    expect(await way(last)).toBe('webrtc')
+    cam.stop()
+    cam = camera(key, '640x360', 60, '', ['-bf', '2'])
+    await expect.poll(() => way(last), { timeout: 30_000 }).toBe('hls.js')
+    await expect.poll(() => at(last), { timeout: 25_000 }).toBeGreaterThan(2)
   } finally {
     cam.stop()
   }

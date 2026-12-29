@@ -12,7 +12,7 @@
   let at = 0; // where a recording goes on
   let stopped = 0; // when the viewer pressed pause
   let hls = null, online = Boolean(source), wanted = !source && !/[?&]autoplay=0\b/.test(location.search), failures = 0, timer = 0, session = '', started = false;
-  let rtc = null, instant = false, notBefore = 0; // WebRTC: whether the station offers it, and when to try it again
+  let rtc = null, instant = false, paused = false, notBefore = 0; // WebRTC: whether the station offers it, whether its encoder is away, and when to try it again
   let remote = '', heard = 0, asking = false, avoid = ''; // the edge server that sends the stream, and when it last did
 
   const loaded = () => hls || rtc || video.src;
@@ -121,7 +121,7 @@
         else if (now - begun > 15000) other(60000); // it begins with a key frame, which may take a while
       }
       else if (poor > 8) other(Infinity); // the line is too slow for this
-      else if (gone && now - moved > 1500 || now - moved > 20000) {
+      else if (gone && now - moved > 1500 || !paused && now - moved > 10000) {
         if (now - begun < 30000) notBefore = now + 60000;
         teardown();
         check();
@@ -203,6 +203,7 @@
       document.dispatchEvent(new CustomEvent('station', { detail: d }));
       const before = online;
       instant = Boolean(d.webrtc && window.RTCPeerConnection);
+      paused = d.state === 'hold';
       online = d.online || instant && Date.now() >= notBefore; // WebRTC is ready before HLS
       if (online && !before) failures = 0;
       if (!online && (!started || rtc || video.paused || video.readyState < 3)) {
