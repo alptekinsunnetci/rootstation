@@ -121,7 +121,15 @@ func TestSystemBackups(t *testing.T) {
 		t.Fatal(err)
 	}
 	stop = start()
-	e.eventually("found again", ready(2))
+	both := func() bool {
+		return ready(2)() && l.Backups[1].State == "ready" && l.Backups[0].Stored && l.Backups[1].Stored
+	}
+	e.eventually("found again", both)
+	for range 10 { // and does not come and go
+		if time.Sleep(60 * time.Millisecond); !both() {
+			t.Fatalf("%+v", l.Backups)
+		}
+	}
 	a.do("DELETE", "/backups/"+fmt.Sprint(l.Backups[0].ID), m{"password": pass}, 204, nil)
 	e.eventually("one left", ready(1))
 	path = "/backups/" + fmt.Sprint(l.Backups[0].ID)

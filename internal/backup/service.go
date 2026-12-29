@@ -198,6 +198,9 @@ func (s *Service) step(ctx context.Context) error {
 	if err := s.adopt(ctx, list); err != nil {
 		return err
 	}
+	if list, err = s.rows(ctx); err != nil { // with what was just adopted, or expire would undo it
+		return err
+	}
 	if err := s.expire(ctx, &set, list); err != nil {
 		return err
 	}

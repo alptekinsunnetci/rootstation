@@ -40,8 +40,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
-      - name: Install as the documentation says
-        run: ./install.sh -y
+      - name: Install as the documentation says, with the archive for the tests
+        run: TURKISH_HOST=1 ./install.sh -y
       - name: Browser tests
         run: SETUP_CODE=$(sed -n 's/^SETUP_CODE=//p' .env) sh scripts/test-e2e.sh
       - if: failure()
