@@ -1,7 +1,9 @@
 package panel
 
 import (
+	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"os"
@@ -20,7 +22,15 @@ import (
 
 func (e *env) newEdge(id string) (*engine.Engine, string) {
 	e.t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0") // the address must be known before the start
+	// The address must be known before the start. Ports that the system gives
+	// to anybody could go to another test in the meantime, so take one below them.
+	var ln net.Listener
+	var err error
+	for range 50 {
+		if ln, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", 20_000+rand.IntN(10_000))); err == nil {
+			break
+		}
+	}
 	if err != nil {
 		e.t.Fatal(err)
 	}

@@ -46,7 +46,8 @@ cd web && npm ci && npm run check && npm test
 
 `npm run dev` starts the interface for development; it needs a running panel on port 8080.
 
-These need an installed server on the same computer, best a fresh one:
+These need an installed server on the same computer, best a fresh one, with `FORWARD_PRIVATE=1` in `.env` for the test that
+sends video on to another platform:
 
 ```sh
 SETUP_CODE=… sh scripts/test-e2e.sh        # browser tests

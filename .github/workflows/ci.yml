@@ -41,7 +41,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install as the documentation says, with the archive for the tests
-        run: TURKISH_HOST=1 ./install.sh -y
+        # On some machines of GitHub a program of theirs holds port 443 of 127.0.0.2.
+        # The test that sends video on uses this server as the other platform.
+        run: |
+          sed -i 's/":443"/"127.0.0.1:443"/' deploy/engine.json
+          FORWARD_PRIVATE=1 TURKISH_HOST=1 ./install.sh -y
       - name: Browser tests
         run: SETUP_CODE=$(sed -n 's/^SETUP_CODE=//p' .env) sh scripts/test-e2e.sh
       - if: failure()
