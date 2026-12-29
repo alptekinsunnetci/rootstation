@@ -117,8 +117,9 @@ test('record a broadcast and watch it later', async ({ page }) => {
     const saved = page.waitForEvent('download')
     await page.getByRole('link', { name: 'İndir' }).click()
     expect((await saved).suggestedFilename()).toMatch(/^v-kayit-\d{8}-\d{6}\.mp4$/)
+    const stored = page.waitForResponse((r) => r.request().method() === 'PATCH')
     await page.locator('li').getByLabel('Herkese açık sayfada').click()
-    await expect(page.locator('li').getByLabel('Herkese açık sayfada')).toBeChecked()
+    expect((await stored).ok()).toBe(true) // the box is ticked before that
 
     await page.goto(`${base}/${id}`)
     await page.screenshot({ path: `${shots}/video-kayit-sayfa.png`, fullPage: true })
