@@ -180,5 +180,5 @@ received 25.5 MB while the main server sent 0.85 MB.
 - Pages, recordings and pictures always come from the main server. Only the live stream goes through the edges.
 - Limits, statistics and records are kept on the main server for all viewers. It needs a small part of its line for this.
 - The highest traffic of video in the settings applies to every server for itself.
-- When an edge fails, the player goes to another server by itself. In our test with containers on one computer the picture stood still for 3 seconds,
-  whether the edge was killed or had hung.
+- When an edge fails, the player goes to another server by itself. In our test with containers on one computer the picture stood still for 3 to 4 seconds
+  when the edge was killed, and for 3 to 7 when it hung.
