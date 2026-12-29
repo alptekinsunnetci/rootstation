@@ -104,8 +104,8 @@ through the internet comes on top.
   encoder uses B-frames, or the line of the viewer is too slow.
 - Viewers by WebRTC always get the picture of the encoder, without [more qualities](#more-qualities), and always from the main
   server, not from [edge servers](#several-servers). For many viewers HLS is the better choice.
-- In our test 300 viewers of a stream with 1.6 Mbps received 430 Mbps without a lost packet, and with 400 about 1 % of the packets were lost. The
-  server had 16 cores and ran the test viewers, too.
+- In our test 300 viewers of a stream with 1.4 Mbps received 406 Mbps without a lost packet. With 350 viewers up to 3 % of the packets were
+  lost and with 400 between 10 and 18 %, which is too much. The server had 16 cores and ran the test viewers, too.
 - The sound is converted to Opus with 128 kbps, only while somebody watches by WebRTC.
 
 `https://stream.example.com/tv1/whep` is the address for other programs that receive WebRTC by WHEP. The connection is
