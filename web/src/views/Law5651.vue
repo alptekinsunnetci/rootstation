@@ -117,7 +117,7 @@ async function exportRecords() {
         <h2>{{ t('Answer an official request') }}</h2>
         <p class="muted">{{ t('Creates a package with the matching records, their checksums and timestamps. Records of other visitors are not included.') }}</p>
         <p v-if="!session.user?.totp_enabled" class="note warn">
-          {{ t('This needs two-factor sign-in.') }} <RouterLink to="/account">{{ t('Turn it on') }}</RouterLink>
+          {{ t('This needs two-factor sign-in.') }} <RouterLink to="/account/two-factor">{{ t('Turn it on') }}</RouterLink>
         </p>
         <template v-else>
           <label class="field">{{ t('From') }}<input v-model="x.from" type="datetime-local" required /></label>

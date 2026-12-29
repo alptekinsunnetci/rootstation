@@ -37,7 +37,7 @@ test('a station from its creation to the backup file', async ({ page }) => {
   expect(problems).toEqual([])
 })
 
-const pages = ['/', '/report', '/users', '/security', '/law5651', '/settings', '/servers', '/backups', '/system', '/audit', '/about', '/account']
+const pages = ['/', '/report', '/users', '/security', '/law5651', '/settings', '/servers', '/backups', '/system', '/audit', '/about', '/account', '/account/password', '/account/two-factor', '/account/api-keys']
 
 test('every page opens without errors and fits', async ({ page }) => {
   const problems = watch(page)
@@ -49,7 +49,7 @@ test('every page opens without errors and fits', async ({ page }) => {
       await page.waitForLoadState('networkidle')
       await expect(page.locator('main [role=alert]')).toHaveCount(0)
       await fits(page)
-      await page.screenshot({ path: `${shots}/${w}${p.replace('/', '-') || '-'}.png`, fullPage: true })
+      await page.screenshot({ path: `${shots}/${w}${p.replaceAll('/', '-')}.png`, fullPage: true })
     }
   }
   expect(problems).toEqual([])
@@ -138,6 +138,7 @@ test('an owner sees only the own station', async ({ page, browser }) => {
 test('two-factor sign-in and the 5651 package', async ({ page, browser }) => {
   const problems = watch(page)
   await page.goto('/account')
+  await page.getByRole('navigation', { name: 'Hesabım' }).getByRole('link', { name: 'İki aşamalı giriş' }).click()
   await page.getByRole('button', { name: 'Aç', exact: true }).click()
   const secret = (await page.locator('form code').first().textContent())!
   await page.getByLabel('Uygulamanın gösterdiği kodu gir').fill(totp(secret, -1))
@@ -213,7 +214,8 @@ test('a user has to set up the second factor that the administrator requires', a
   await fits(own)
   await own.screenshot({ path: `${shots}/iki-asama-kodlar.png`, fullPage: true })
   await own.getByRole('button', { name: 'Kodları sakladım, devam et' }).click()
-  await expect(own).toHaveURL(/account/)
+  await expect(own).toHaveURL(/account$/)
+  await own.getByRole('navigation', { name: 'Hesabım' }).getByRole('link', { name: 'İki aşamalı giriş' }).click()
   await expect(own.getByText('Yönetici zorunlu tuttuğu için kapatamazsın.')).toBeVisible()
   await expect(own.getByRole('button', { name: 'Kapat', exact: true })).toHaveCount(0)
   await own.locator('section', { hasText: 'İki aşamalı giriş' }).getByLabel('Şifren').fill('baska-bir-sifre')
@@ -223,6 +225,41 @@ test('a user has to set up the second factor that the administrator requires', a
   await own.reload()
   await own.getByRole('button', { name: 'Hesap menüsü' }).click()
   await own.screenshot({ path: `${shots}/iki-asama-hesap.png` })
+  expect(problems).toEqual([])
+  await ctx.close()
+})
+
+test('an API key and a new password on the account page', async ({ page, browser }) => {
+  const r = await page.request.post('/api/v1/users', { headers: { 'X-Requested-With': 'rsbs' }, data: { email: 'hesap@example.com', role: 'owner', password: 'baska-bir-sifre', stations: [] } })
+  expect(r.status()).toBe(201)
+  const ctx = await browser.newContext({ storageState: undefined, locale: 'tr-TR' })
+  const own = await ctx.newPage()
+  const problems = watch(own, [/401/])
+  const url = (process.env.PANEL_URL ?? 'http://127.0.0.1:8080').replace(/\/$/, '')
+  await own.goto(url + '/account/api-keys')
+  await own.getByLabel('E-posta adresi').fill('hesap@example.com')
+  await own.getByLabel('Şifre').fill('baska-bir-sifre')
+  await own.getByRole('button', { name: 'Giriş yap' }).click()
+  await expect(own.getByText('API anahtarın yok.')).toBeVisible()
+  await own.getByLabel('Ad', { exact: true }).fill('Stüdyo ekranı')
+  await own.getByRole('button', { name: 'API anahtarı oluştur' }).click()
+  await expect(own.getByText('Anahtarı şimdi kopyala')).toBeVisible()
+  await expect(own.getByRole('cell', { name: 'Stüdyo ekranı' })).toBeVisible()
+  await fits(own)
+  await own.screenshot({ path: `${shots}/hesap-anahtar.png`, fullPage: true })
+
+  const menu = own.getByRole('navigation', { name: 'Hesabım' })
+  await menu.getByRole('link', { name: 'Şifre' }).click()
+  await own.getByLabel('Şimdiki şifre').fill('baska-bir-sifre')
+  await own.getByLabel('Yeni şifre').fill('yepyeni-bir-sifre')
+  await own.getByRole('button', { name: 'Şifreyi değiştir' }).click()
+  await expect(own.getByText('Şifre değişti.')).toBeVisible()
+  await menu.getByRole('link', { name: 'API anahtarları' }).click()
+  await expect(own.getByText('API anahtarın yok.')).toBeVisible()
+
+  await menu.getByRole('link', { name: 'Genel' }).click()
+  await own.getByRole('combobox', { name: 'Dil' }).selectOption('en')
+  await expect(own.getByText('Your administrator can change them.')).toBeVisible()
   expect(problems).toEqual([])
   await ctx.close()
 })

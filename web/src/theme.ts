@@ -1,7 +1,14 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { t } from './i18n'
 
 /** The colours follow the device unless the person chooses otherwise. */
 export type Theme = 'auto' | 'light' | 'dark'
+
+export const themes = computed<[Theme, string][]>(() => [
+  ['auto', t('Automatic')],
+  ['light', t('Light')],
+  ['dark', t('Dark')],
+])
 
 function initial(): Theme {
   try {

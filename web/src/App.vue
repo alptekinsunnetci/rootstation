@@ -8,19 +8,19 @@ import Icon from './components/Icon.vue'
 import Modal from './components/Modal.vue'
 import StationMenu from './components/StationMenu.vue'
 import { t } from './i18n'
-import { holds, isAt, sections } from './nav'
-import { setTheme, theme, type Theme } from './theme'
+import { accountPages, holds, isAt, sections } from './nav'
+import { setTheme, theme, themes } from './theme'
 import { question, toast, toasts } from './ui'
 
 const route = useRoute()
 const router = useRouter()
 const bare = computed(() => ['/login', '/two-factor'].includes(route.path)) // pages without the menu
 const section = computed(() => sections.value.find((s) => holds(route.path, s)))
-const themes = computed<[Theme, string][]>(() => [
-  ['auto', t('Automatic')],
-  ['light', t('Light')],
-  ['dark', t('Dark')],
-])
+// The list between menu and page. The account belongs to no section of the menu.
+const pane = computed(() => (route.path.startsWith('/account') ? { text: t('My account'), pages: accountPages.value } : section.value))
+// On phones the list is a row that can be wider than the screen: show the chosen page.
+const list = useTemplateRef<HTMLElement>('list')
+watch([() => route.path, list], () => list.value && (list.value.scrollLeft = (list.value.querySelector<HTMLElement>('.on')?.offsetLeft ?? 0) - 48), { flush: 'post' })
 
 const menu = ref(false)
 const menuBox = useTemplateRef<HTMLElement>('menuBox')
@@ -63,7 +63,7 @@ async function logout() {
             <div><strong>{{ session.user.name || session.user.email }}</strong><small v-if="session.user.name">{{ session.user.email }}</small></div>
           </div>
           <RouterLink to="/account" class="item"><Icon name="person" />{{ t('My account') }}</RouterLink>
-          <RouterLink to="/account" class="item"><Icon name="shield" />{{ t('Two-factor sign-in') }}<span class="badge" :class="session.user.totp_enabled ? 'good' : 'warn'">{{ session.user.totp_enabled ? t('On') : t('Off') }}</span></RouterLink>
+          <RouterLink to="/account/two-factor" class="item"><Icon name="shield" />{{ t('Two-factor sign-in') }}<span class="badge" :class="session.user.totp_enabled ? 'good' : 'warn'">{{ session.user.totp_enabled ? t('On') : t('Off') }}</span></RouterLink>
           <RouterLink to="/about" class="item"><Icon name="info" />{{ t('About') }}</RouterLink>
           <div class="item theme" role="group" :aria-label="t('Appearance')">
             <Icon name="theme" />
@@ -81,9 +81,9 @@ async function logout() {
     </nav>
     <div class="body">
       <StationMenu v-if="route.path.startsWith('/stations/')" />
-      <nav v-else-if="section?.pages" class="pane" :aria-label="section.text">
-        <div class="title">{{ section.text }}</div>
-        <RouterLink v-for="p in section.pages" :key="p.to" :to="p.to" :class="{ on: isAt(route.path, p.to) }" :aria-current="isAt(route.path, p.to) ? 'page' : undefined"><Icon :name="p.icon" />{{ p.text }}</RouterLink>
+      <nav v-else-if="pane?.pages" ref="list" class="pane" :aria-label="pane.text">
+        <div class="title">{{ pane.text }}</div>
+        <RouterLink v-for="p in pane.pages" :key="p.to" :to="p.to" :class="{ on: isAt(route.path, p.to) }" :aria-current="isAt(route.path, p.to) ? 'page' : undefined"><Icon :name="p.icon" />{{ p.text }}</RouterLink>
       </nav>
       <main>
         <RouterView :key="route.path.split('/').slice(0, 3).join('/')" />

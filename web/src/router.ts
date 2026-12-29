@@ -15,7 +15,7 @@ export const router = createRouter({
     { path: '/', component: Overview },
     { path: '/stations/:id/:tab?', component: () => import('./views/Station.vue') },
     { path: '/about', component: () => import('./views/About.vue') },
-    { path: '/account', component: () => import('./views/Account.vue') },
+    { path: '/account/:tab(password|two-factor|api-keys)?', component: () => import('./views/Account.vue') },
     { path: '/report', component: () => import('./views/ServerReport.vue'), meta: admin },
     { path: '/users', component: () => import('./views/Users.vue'), meta: admin },
     { path: '/security', component: () => import('./views/Security.vue'), meta: admin },

@@ -641,6 +641,10 @@ tr:has(> td.actions) > td {
   text-decoration: none;
   margin-bottom: 2px;
 }
+.pane a > .icon {
+  width: 20px;
+  height: 20px;
+}
 .pane a:hover {
   background: var(--sunken);
 }

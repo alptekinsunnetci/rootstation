@@ -56,8 +56,16 @@ export const stationPages = (id: string): Page[] => [
   { to: `/stations/${id}/settings`, text: t('Settings'), icon: 'settings' },
 ]
 
-export const isAt = (path: string, to: string) => (to === '/' ? path === '/' || path.startsWith('/stations') : path.startsWith(to))
+/** The pages of the signed-in user. */
+export const accountPages = computed<Page[]>(() => [
+  { to: '/account', text: t('General'), icon: 'person' },
+  { to: '/account/password', text: t('Password'), icon: 'lock' },
+  { to: '/account/two-factor', text: t('Two-factor sign-in'), icon: 'shield' },
+  { to: '/account/api-keys', text: t('API keys'), icon: 'key' },
+])
+
+export const isAt = (path: string, to: string) => (to === '/' ? path === '/' || path.startsWith('/stations') : to === '/account' ? path === to : path.startsWith(to))
 export const holds = (path: string, s: Section) => (s.pages ? s.pages.some((p) => isAt(path, p.to)) : isAt(path, s.to))
 
 /** Single pages for the search. */
-export const pages = computed<Page[]>(() => [...sections.value.flatMap((s) => s.pages ?? [s]), { to: '/account', text: t('My account'), icon: 'person' }, ...(isAdmin() ? [] : [{ to: '/about', text: t('About'), icon: 'info' as const }])])
+export const pages = computed<Page[]>(() => [...sections.value.flatMap((s) => s.pages ?? [s]), { to: '/account', text: t('My account'), icon: 'person' }, ...accountPages.value.slice(1), ...(isAdmin() ? [] : [{ to: '/about', text: t('About'), icon: 'info' as const }])])
