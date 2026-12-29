@@ -1,3 +1,4 @@
+import { networkInterfaces } from 'node:os'
 import { expect, test } from '@playwright/test'
 import { addVideo, behind, camera, fits, shots, watch } from './helpers'
 
@@ -191,6 +192,12 @@ test('smaller qualities and the backup video', async ({ page }) => {
   }
 })
 
+// The forwarder runs in a network of its own, where 127.0.0.1 is not this computer.
+function ownAddress() {
+  const all = Object.values(networkInterfaces()).flatMap((list) => list ?? [])
+  return all.find((a) => a.family === 'IPv4' && !a.internal)?.address ?? '127.0.0.1'
+}
+
 test('send by SRT, and on to another platform', async ({ page }) => {
   test.setTimeout(120_000)
   const problems = watch(page)
@@ -210,7 +217,7 @@ test('send by SRT, and on to another platform', async ({ page }) => {
   await page.screenshot({ path: `${shots}/video-platform-ekle.png` })
   await page.locator('dialog select').selectOption({ label: 'Başka bir platform' })
   await page.getByLabel('Ad', { exact: true }).fill('Öteki kanal')
-  await page.getByLabel(/^Sunucu adresi/).fill('rtmp://127.0.0.1:1935/live')
+  await page.getByLabel(/^Sunucu adresi/).fill(`rtmp://${ownAddress()}:1935/live`)
   await page.getByLabel(/^Platformun yayın anahtarı/).fill(there + 'x')
   await page.getByRole('button', { name: 'Kaydet' }).click()
   await expect(page.getByText('Yayınla birlikte başlar')).toBeVisible()
