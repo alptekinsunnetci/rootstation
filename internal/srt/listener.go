@@ -109,6 +109,18 @@ func (l *Listener) forget(c *Conn) {
 	}
 }
 
+// Owns reports whether a datagram belongs to a running connection. Nobody but
+// its encoder knows the number of a connection.
+func (l *Listener) Owns(from netip.AddrPort, b []byte) bool {
+	if len(b) < headerSize {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	c := l.conns[be.Uint32(b[12:])]
+	return c != nil && c.to == from
+}
+
 // Packet takes one datagram. from is where answers go. client is the encoder,
 // and server the address that it has reached: they are only passed on.
 // The caller may use b again afterwards.

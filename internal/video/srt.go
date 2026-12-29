@@ -74,7 +74,7 @@ func (s *Service) carrySRT(c net.Conn) {
 		if err != nil {
 			return
 		}
-		if s.instant.Packet(d, o.send) {
+		if !l.Owns(d.Peer, d.Data) && s.instant.Packet(d, o.send) {
 			continue
 		}
 		if w, ok := ways.Load(d.Peer); !ok || w.(videolink.Datagram).Client != d.Client || w.(videolink.Datagram).Server != d.Server {
@@ -200,6 +200,9 @@ func (s *Service) handleSRT(r *srt.Request) {
 	if !st.attach(src) {
 		return
 	}
+	if st.cfg.Load().Video.SRTPassphrase != pass { // changed just now, before this encoder could be found
+		src.kick("new_key")
+	}
 	s.serveEncoder(st, src, a, c.Received, func() string { return st.receiveSRT(c, src) })
 	if x := c.Stats(); x.Packets > 0 {
 		slog.Info("SRT line", "station", st.id, "packets", x.Packets, "repeated", x.Again, "lost", x.Lost, "rtt_ms", x.RTT.Milliseconds())
@@ -209,7 +212,7 @@ func (s *Service) handleSRT(r *srt.Request) {
 // receiveSRT reads the stream until it ends and returns why.
 func (st *station) receiveSRT(c *srt.Conn, src *source) string {
 	ts := av.NewTS()
-	in := input{st: st, src: src}
+	in := input{st: st, src: src, breaks: st.live.Breaks()}
 	last := time.Now() // of a picture
 	count := meter{st: st}
 	for {

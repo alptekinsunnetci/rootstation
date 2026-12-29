@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"rootstation.com/broadcast-server/internal/av"
@@ -39,6 +40,7 @@ type ladder struct {
 	problem string
 	made    int           // kbps of all of them, for the panel
 	before  chan struct{} // closed when the last job is over
+	waiting atomic.Bool   // a job waits for the one before
 
 	// Only for the writer of the stream.
 	run   *ladderRun
@@ -82,7 +84,7 @@ func (l *ladder) feed(p *av.Packet, v *av.Video, a *av.Audio, now time.Time) {
 			l.stop()
 			r = nil
 		}
-		if r == nil && len(heights) > 0 && now.After(l.retry) {
+		if r == nil && len(heights) > 0 && now.After(l.retry) && !l.waiting.Load() {
 			r = l.start(p, v, a, heights)
 		}
 		if r == nil && len(heights) == 0 {
@@ -164,6 +166,7 @@ func (l *ladder) start(p *av.Packet, v *av.Video, a *av.Audio, heights []int) *l
 	l.before = r.done
 	l.mu.Unlock()
 	l.run = r
+	l.waiting.Store(true)
 	l.st.s.work.Go(func() { l.work(r, before) })
 	return r
 }
@@ -174,6 +177,7 @@ func (l *ladder) work(r *ladderRun, before chan struct{}) {
 	if before != nil {
 		<-before // the writers of a quality must not meet
 	}
+	l.waiting.Store(false)
 	q := transcode.Request{Name: l.st.id}
 	total := 0
 	for _, h := range r.heights {

@@ -86,35 +86,69 @@ func TestLine(t *testing.T) {
 	}
 }
 
+// greeting is a STUN request with a user name.
+func greeting(name string) []byte {
+	b := append([]byte{0, 1, 0, 0, 0x21, 0x12, 0xA4, 0x42}, make([]byte, 12)...)
+	b = append(b, 0x80, 0x22, 0, 3, 'a', 'b', 'c', 0) // something else first, with padding
+	name += ":browser"
+	b = append(binary.BigEndian.AppendUint16(append(b, 0, stunUser), uint16(len(name))), name...)
+	return b
+}
+
 func TestPort(t *testing.T) {
 	p := newPort()
-	stun := append([]byte{0, 1, 0, 0, 0x21, 0x12, 0xA4, 0x42}, make([]byte, 12)...)
 	srt := append([]byte{0x80, 0, 0, 0, 0, 0, 0, 0}, make([]byte, 40)...)
 	from := netip.MustParseAddrPort("203.0.113.7:5000")
+	other := func(i int) netip.AddrPort {
+		return netip.AddrPortFrom(netip.AddrFrom4([4]byte{10, 0, byte(i >> 8), byte(i)}), 1)
+	}
 	sent := 0
-	send := func(videolink.Datagram) { sent++ }
-	if p.put(videolink.Datagram{Client: from, Data: srt}, send) {
+	put := func(a netip.AddrPort, b []byte) bool {
+		return p.put(videolink.Datagram{Client: a, Data: b}, func(videolink.Datagram) { sent++ })
+	}
+	if put(from, srt) {
 		t.Fatal("SRT was taken")
 	}
-	if !p.put(videolink.Datagram{Client: from, Data: stun}, send) || !p.put(videolink.Datagram{Client: from, Data: []byte{22, 1}}, send) {
+	put(from, greeting("nobody"))
+	if len(p.ways) != 0 || len(p.in) != 0 || put(from, []byte{22, 1}) {
+		t.Fatal("a stranger got in")
+	}
+	p.invite("anna")
+	p.invite("bert")
+	if !put(from, greeting("anna")) || !put(from, []byte{22, 1}) || len(p.in) != 2 {
 		t.Fatal("WebRTC was not taken")
 	}
-	// Many invented addresses must not push out a viewer who is active.
-	for i := range 3 * maxWays {
-		a := netip.AddrPortFrom(netip.AddrFrom4([4]byte{10, byte(i >> 16), byte(i >> 8), byte(i)}), 1)
-		p.put(videolink.Datagram{Client: a, Data: stun}, send)
-		if i%1000 == 0 {
-			if _, ok := p.way(from); !ok {
-				t.Fatal("forgotten after", i)
-			}
-		}
+	if put(from, []byte{0x80, 102, 0, 1}) || !put(from, []byte{0x81, 201, 0, 1}) {
+		t.Error("RTP is not wanted, but RTCP is")
 	}
-	if len(p.ways)+len(p.old) > 2*maxWays {
-		t.Error("too many addresses are kept")
+	if put(from, srt) {
+		t.Error("SRT was taken from the address of a viewer")
+	}
+	// Invented addresses neither push out others nor take over theirs.
+	put(from, greeting("bert"))
+	for i := range 3 * maxWays {
+		put(other(i), greeting("bert"))
+	}
+	if len(p.ways) != 1+maxWays {
+		t.Error(len(p.ways), "addresses are kept")
+	}
+	p.forget("bert")
+	if _, ok := p.way(from); !ok || len(p.ways) != 1 {
+		t.Error("the address of the other viewer is gone, or too much is left:", len(p.ways))
 	}
 	p.WriteTo([]byte("x"), stand4)
 	if sent != 0 {
 		t.Error("sent to a stranger")
+	}
+	p.forget("anna")
+	if len(p.ways)+len(p.users) != 0 {
+		t.Error("something is left")
+	}
+	// Lengths that lie.
+	for _, b := range [][]byte{{0}, {0, 6, 0, 9, 1}, {0, 6, 255, 255}, {0, 1, 0, 1, 9}, {0, 6, 0, 0}} {
+		if x := calledUser(append(make([]byte, 20), b...)); x != "" {
+			t.Errorf("%v: %q", b, x)
+		}
 	}
 }
 

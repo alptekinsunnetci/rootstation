@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -37,6 +38,7 @@ const (
 	soundWait   = time.Second      // for the format of the sound, before pictures start without it
 	maxPending  = 2000             // packets that wait meanwhile
 	maxEncoders = 200              // connections that have not shown a key
+	maxFromOne  = 10               // of them from one address
 )
 
 type station struct {
@@ -242,7 +244,7 @@ func (st *station) state() (state string, src *source) {
 
 // acceptEncoders takes RTMP connections from the engine.
 func (s *Service) acceptEncoders(ln net.Listener) {
-	slots := make(chan struct{}, maxEncoders)
+	var wait lobby
 	for {
 		c, err := ln.Accept()
 		if errors.Is(err, net.ErrClosed) {
@@ -252,11 +254,68 @@ func (s *Service) acceptEncoders(ln net.Listener) {
 			time.Sleep(10 * time.Millisecond)
 			continue
 		}
-		select {
-		case slots <- struct{}{}:
-			s.work.Go(func() { s.handleEncoder(c, sync.OnceFunc(func() { <-slots })) })
-		default:
-			c.Close()
+		g := wait.enter(c)
+		s.work.Go(func() { s.handleEncoder(c, &wait, g) })
+	}
+}
+
+// lobby holds the connections that have not shown a stream key. When it is
+// full the oldest one has to go: a real encoder needs less than a second.
+type lobby struct {
+	mu   sync.Mutex
+	list []*guest // the oldest first
+	from map[netip.Prefix]int
+}
+
+type guest struct {
+	c    net.Conn
+	addr netip.Prefix // once it is known
+}
+
+func (l *lobby) enter(c net.Conn) *guest {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.list) >= maxEncoders {
+		l.list[0].c.Close()
+		l.remove(l.list[0])
+	}
+	g := &guest{c: c}
+	l.list = append(l.list, g)
+	return g
+}
+
+// is notes where the connection comes from. It reports false when too many
+// from there are waiting.
+func (l *lobby) is(g *guest, a netip.Addr) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	k := auth.Key(a)
+	if !slices.Contains(l.list, g) || l.from[k] >= maxFromOne {
+		return false
+	}
+	if l.from == nil {
+		l.from = map[netip.Prefix]int{}
+	}
+	g.addr = k
+	l.from[k]++
+	return true
+}
+
+func (l *lobby) leave(g *guest) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.remove(g)
+}
+
+func (l *lobby) remove(g *guest) {
+	i := slices.Index(l.list, g)
+	if i < 0 {
+		return
+	}
+	l.list = slices.Delete(l.list, i, i+1)
+	if g.addr.IsValid() {
+		if l.from[g.addr]--; l.from[g.addr] <= 0 {
+			delete(l.from, g.addr)
 		}
 	}
 }
@@ -278,12 +337,12 @@ func encoderName(s string) string {
 	return s
 }
 
-func (s *Service) handleEncoder(raw net.Conn, introduced func()) {
+func (s *Service) handleEncoder(raw net.Conn, wait *lobby, g *guest) {
 	defer raw.Close()
-	defer introduced()
+	defer wait.leave(g)
 	raw.SetDeadline(time.Now().Add(introTime))
 	c, err := videolink.ReadHello(raw)
-	if err != nil {
+	if err != nil || !wait.is(g, c.Client.Addr()) {
 		return
 	}
 	a := events.Access{ServerID: s.cfg.ServerID, ID: newID(), Phase: "open", Service: events.ServiceSource, Method: "RTMP",
@@ -296,8 +355,8 @@ func (s *Service) handleEncoder(raw net.Conn, introduced func()) {
 		return // a scanner, or a broken line: nothing was exchanged
 	}
 	id, password := splitKey(p.Name)
-	a.URL = "/" + stream.CleanText(p.App, 60)
-	st, code, text := s.checkKey(c, id, password)
+	a.URL = "/" + appName(p.App)
+	st, hash, code, text := s.checkKey(c, id, password)
 	if code != "" {
 		p.Refuse(text)
 		a.Status, a.Reason = 401, code
@@ -308,13 +367,16 @@ func (s *Service) handleEncoder(raw net.Conn, introduced func()) {
 		s.logRefused(a)
 		return
 	}
-	introduced()
+	wait.leave(g)
 	a.Station, a.Mount = st.id, Mount
 	raw.SetDeadline(time.Time{})
 	src := &source{id: newID(), conn: raw, started: time.Now(), encoder: encoderName(p.Encoder), secure: c.Secure, via: "rtmp", done: make(chan struct{})}
 	if !st.attach(src) {
 		p.Refuse("The station is not active.")
 		return
+	}
+	if st.cfg.Load().SourcePasswordHash != hash { // changed just now, before this encoder could be found
+		src.kick("new_key")
 	}
 	s.serveEncoder(st, src, a, p.Received, func() string {
 		raw.SetWriteDeadline(time.Now().Add(introTime))
@@ -364,17 +426,30 @@ func (s *Service) serveEncoder(st *station, src *source, a events.Access, receiv
 }
 
 // checkKey finds the station of a stream key. code is empty when it is right.
-func (s *Service) checkKey(c *videolink.Conn, id, password string) (st *station, code, text string) {
-	return s.checkEncoder(c.Client.Addr(), id, func(c *config.Station) (bool, error) {
-		if password == "" || c.SourcePasswordHash == "" {
+// hash is the one that it was compared with.
+func (s *Service) checkKey(c *videolink.Conn, id, password string) (st *station, hash, code, text string) {
+	st, code, text = s.checkEncoder(c.Client.Addr(), id, func(c *config.Station) (bool, error) {
+		if hash = c.SourcePasswordHash; password == "" || hash == "" {
 			return false, nil
 		}
-		return s.verifier.Verify(c.SourcePasswordHash, password)
+		return s.verifier.Verify(hash, password)
 	})
+	return
+}
+
+// appName is the first part of the address that an encoder names. The rest may
+// be the stream key, if somebody has put it into the wrong field.
+func appName(s string) string {
+	if i := strings.IndexAny(s, "/?&_"); i >= 0 {
+		s = s[:i]
+	}
+	return stream.CleanText(s, 60)
 }
 
 func (s *Service) checkEncoder(client netip.Addr, id string, check func(*config.Station) (bool, error)) (st *station, code, text string) {
-	st = s.station(id)
+	if st = s.station(id); st == nil {
+		id = "?" // a stranger may invent any number of long names, and each would be remembered
+	}
 	try, err := s.guard.Load().Begin(client, id)
 	if err == nil {
 		right := false
@@ -429,6 +504,31 @@ type input struct {
 	src     *source
 	pending []*av.Packet // until the format of the sound is known
 	since   time.Time
+
+	breaks int // of the live stream so far
+	jumps  []time.Time
+}
+
+// An encoder whose clock jumps now and then only makes viewers see a gap. One
+// that jumps all the time would make a new segment and new jobs with every jump.
+const (
+	maxJumps = 5
+	jumpTime = 10 * time.Second
+)
+
+var errJumps = errors.New("the times of the stream jump all the time")
+
+func (in *input) steady(now time.Time) bool {
+	if n := in.st.live.Breaks(); n != in.breaks {
+		in.breaks = n
+		in.jumps = append(in.jumps, now)
+		if len(in.jumps) > maxJumps {
+			old := in.jumps[0]
+			in.jumps = in.jumps[1:]
+			return now.Sub(old) > jumpTime
+		}
+	}
+	return true
 }
 
 func (in *input) write(p *av.Packet, v *av.Video, a *av.Audio, now time.Time) error {
@@ -464,6 +564,9 @@ func (in *input) pass(p *av.Packet, v *av.Video, a *av.Audio, now time.Time) err
 	if err := in.st.live.Write(p, v, a, now); err != nil {
 		return err
 	}
+	if !in.steady(now) {
+		return errJumps
+	}
 	in.st.ladder.feed(p, v, a, now)
 	in.st.others.feed(p, v, a)
 	in.st.instant.feed(p, v, a)
@@ -494,6 +597,8 @@ func streamProblem(err error) string {
 		return "codec"
 	case errors.Is(err, av.ErrKeyframes):
 		return "keyframes"
+	case errors.Is(err, errJumps):
+		return "jumps"
 	}
 	return "damaged"
 }
@@ -501,7 +606,7 @@ func streamProblem(err error) string {
 // receive reads the stream until it ends and returns why.
 func (st *station) receive(c net.Conn, p *rtmp.Publisher, src *source) string {
 	var tags av.Tags
-	in := input{st: st, src: src}
+	in := input{st: st, src: src, breaks: st.live.Breaks()}
 	last := time.Now() // of a picture
 	count := meter{st: st, before: p.Received()}
 	for {

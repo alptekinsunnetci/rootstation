@@ -13,6 +13,7 @@ import (
 	"rootstation.com/broadcast-server/internal/geo"
 	"rootstation.com/broadcast-server/internal/realtime"
 	"rootstation.com/broadcast-server/internal/stream"
+	"rootstation.com/broadcast-server/internal/videolink"
 )
 
 // A viewer has no lasting connection. He is counted through the session id in
@@ -46,12 +47,15 @@ type viewer struct {
 	kicked   time.Time
 	server   string           // where he watches; empty: here
 	rtc      *realtime.Viewer // or nil
+	open     int              // requests that are running
+	load     videolink.Allowance
 }
 
 var (
 	errKicked = errors.New("disconnected by the station")
 	errFull   = errors.New("full")
 	errQuota  = errors.New("the traffic of this month is used up")
+	errGreedy = errors.New("too much at the same time")
 )
 
 // touch finds or starts the session of a request.
@@ -96,12 +100,31 @@ func (s *Service) touch(r *request, st *station, sid, kind string) (*viewer, err
 	return v, nil
 }
 
+// admit counts a request of a viewer until sent is called. It reports false
+// when he asks for more than anybody can watch.
+func (s *Service) admit(v *viewer) bool {
+	s.viewers.mu.Lock()
+	defer s.viewers.mu.Unlock()
+	if v.open >= videolink.PerViewer || !v.load.Take(0, v.st.cfg.Load().MaxBitrateKbps, time.Now()) {
+		return false
+	}
+	v.open++
+	return true
+}
+
+func (s *Service) spend(v *viewer, n int64) bool {
+	s.viewers.mu.Lock()
+	defer s.viewers.mu.Unlock()
+	return v.load.Take(n, v.st.cfg.Load().MaxBitrateKbps, time.Now())
+}
+
 func (s *Service) sent(v *viewer, st *station, n int64) {
 	s.metrics.bytesOut.Add(n)
 	s.lineOut.Add(n)
 	st.bytesOut.Add(n)
 	s.viewers.mu.Lock()
 	v.bytes += n
+	v.open--
 	s.viewers.mu.Unlock()
 }
 
@@ -241,11 +264,14 @@ func (s *Service) recordMinute(at time.Time) {
 
 // refusal answers a viewer who cannot watch.
 func refusal(w http.ResponseWriter, err error) {
-	status := http.StatusServiceUnavailable
-	if errors.Is(err, errKicked) {
+	status, wait := http.StatusServiceUnavailable, "30"
+	switch {
+	case errors.Is(err, errKicked):
 		status = http.StatusForbidden
+	case errors.Is(err, errGreedy):
+		status, wait = http.StatusTooManyRequests, "2"
 	}
-	w.Header().Set("Retry-After", "30")
+	w.Header().Set("Retry-After", wait)
 	w.Header().Set("Cache-Control", "no-store")
 	http.Error(w, err.Error(), status)
 }

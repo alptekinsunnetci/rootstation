@@ -50,6 +50,7 @@ services:
     network_mode: none
     cpu_shares: 512 # radio goes first
     oom_score_adj: 500
+    mem_limit: ${VIDEO_MEMORY:-4g} # it holds the last half minute of every stream
     ulimits: { nofile: { soft: 200000, hard: 200000 } }
     stop_grace_period: 15s
     environment:

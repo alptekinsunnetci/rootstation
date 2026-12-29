@@ -405,3 +405,30 @@ func TestFollowFFmpeg(t *testing.T) {
 		t.Error(x, y)
 	}
 }
+
+// Jumps of the clock begin new segments without filling the time that is kept.
+func TestManyBreaks(t *testing.T) {
+	v := &Video{SPS: []byte{0x67, 0x42, 0, 31, 1, 2}, PPS: []byte{0x68, 1, 2}, Width: 640, Height: 360, SARWidth: 1, SARHeight: 1, Profile: 0x42, Level: 31}
+	l := NewLive()
+	for i := range 2000 {
+		at := int64(i%2) * 2 * jump
+		for range 2 {
+			if err := l.Write(&Packet{Video: true, Key: true, DTS: at, PTS: at, Data: []byte{0, 0, 0, 1, 0x65}}, v, nil, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if len(l.segs) > maxSegments || l.Breaks() != 1999 {
+		t.Error(len(l.segs), "segments after", l.Breaks(), "breaks")
+	}
+	// Nobody waits for what is far away.
+	last := l.cur.Seq
+	for _, x := range []struct {
+		seq  uint64
+		part int
+	}{{last + 3, 0}, {last, 100}, {last + 1, 6}} {
+		if l.Wait(make(chan struct{}), x.seq, x.part) {
+			t.Error(x)
+		}
+	}
+}

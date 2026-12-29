@@ -21,6 +21,7 @@ import (
 	"github.com/pion/rtcp"
 	"github.com/pion/rtp"
 	"github.com/pion/sdp/v3"
+	"github.com/pion/transport/v5/packetio"
 	"github.com/pion/webrtc/v4"
 
 	"rootstation.com/broadcast-server/internal/av"
@@ -36,6 +37,8 @@ const (
 	setupTime  = 15 * time.Second     // until the connection stands
 	repeatable = 512                  // packets that can be sent again
 	maxLateKey = 10 * time.Second     // without a key frame
+	maxSources = 64                   // streams and reports that a browser may name; it needs a handful
+	sourceSize = 100_000              // bytes that wait for each of them
 )
 
 // Server holds all connections.
@@ -134,6 +137,8 @@ func choose(offer *sdp.SessionDescription, v *av.Video) (video, audio *webrtc.RT
 type Viewer struct {
 	st    *Stream
 	pc    *webrtc.PeerConnection
+	port  *port
+	name  string // that the browser shows to the port
 	in    chan *frame
 	video *track
 	audio *track
@@ -159,7 +164,10 @@ func (v *Viewer) Close() {
 		v.connected.Store(false)
 		close(v.done)
 		v.st.drop(v)
-		go v.pc.Close() // may wait for its own callbacks
+		go func() { // may wait for its own callbacks
+			v.pc.Close()
+			v.port.forget(v.name)
+		}()
 	})
 }
 
@@ -174,6 +182,11 @@ func (s *Server) Watch(st *Stream, offer string, addrs []netip.AddrPort) (v *Vie
 	var o sdp.SessionDescription
 	if len(offer) > maxOffer || o.UnmarshalString(offer) != nil || len(o.MediaDescriptions) > 8 {
 		return nil, "", ErrOffer
+	}
+	for _, m := range o.MediaDescriptions { // a channel for data could be opened thousands of times
+		if k := m.MediaName.Media; k != "video" && k != "audio" {
+			return nil, "", ErrOffer
+		}
 	}
 	format, sound := st.format()
 	if format == nil {
@@ -194,8 +207,23 @@ func (s *Server) Watch(st *Stream, offer string, addrs []netip.AddrPort) (v *Vie
 	}
 	var se webrtc.SettingEngine
 	se.LoggerFactory = s.log
-	se.SetLite(true)
+	// Not ICE lite, although the server has a public address: that would send
+	// the stream to any address that a request pretends to come from.
 	se.SetICEUDPMux(s.mux)
+	name, secret := rand.Text(), rand.Text()
+	se.SetICECredentials(name, secret)
+	var watching atomic.Pointer[Viewer]
+	var sources atomic.Int32
+	se.BufferFactory = func(packetio.BufferPacketType, uint32) io.ReadWriteCloser {
+		if sources.Add(1) > maxSources {
+			if v := watching.Load(); v != nil {
+				v.Close()
+			}
+		}
+		b := buffer{packetio.NewBuffer()}
+		b.SetLimitSize(sourceSize)
+		return b
+	}
 	se.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 	se.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4, webrtc.NetworkTypeUDP6})
 	se.SetICETimeouts(5*time.Second, 10*time.Second, 2*time.Second)
@@ -210,10 +238,13 @@ func (s *Server) Watch(st *Stream, offer string, addrs []netip.AddrPort) (v *Vie
 	if err != nil {
 		return nil, "", err
 	}
-	v = &Viewer{st: st, pc: pc, in: make(chan *frame, queue), begun: time.Now(), done: make(chan struct{})}
+	s.port.invite(name)
+	v = &Viewer{st: st, pc: pc, port: s.port, name: name, in: make(chan *frame, queue), begun: time.Now(), done: make(chan struct{})}
+	watching.Store(v)
 	defer func() {
 		if err != nil {
 			pc.Close()
+			s.port.forget(name)
 			v = nil
 		}
 	}()
@@ -271,6 +302,16 @@ func (s *Server) Watch(st *Stream, offer string, addrs []netip.AddrPort) (v *Vie
 	go v.work()
 	return v, answer, nil
 }
+
+// buffer has the form that Pion wants from other people's buffers.
+type buffer struct{ *packetio.Buffer }
+
+func (b buffer) Read(p []byte) (int, error) {
+	n, _, err := b.Buffer.Read(p, nil)
+	return n, err
+}
+
+func (b buffer) Write(p []byte) (int, error) { return b.Buffer.Write(p, nil) }
 
 // withAddresses puts the real addresses of this server into the answer.
 func withAddresses(text string, addrs []netip.AddrPort) (string, error) {

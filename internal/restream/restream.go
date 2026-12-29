@@ -18,7 +18,9 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"rootstation.com/broadcast-server/internal/av"
@@ -135,6 +137,17 @@ func (s *Server) dial(ctx context.Context, network, address string) (net.Conn, e
 	return nil, err
 }
 
+// withoutKey takes the stream key out of a text: some platforms repeat it.
+func withoutKey(text, key string) string {
+	short, _, _ := strings.Cut(key, "?") // many keys have parameters that only some repeat
+	for _, k := range []string{key, url.QueryEscape(key), url.PathEscape(key), short} {
+		if k != "" {
+			text = strings.ReplaceAll(text, k, "***")
+		}
+	}
+	return text
+}
+
 func (s *Server) handle(c net.Conn) {
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(greeting))
@@ -148,8 +161,8 @@ func (s *Server) handle(c net.Conn) {
 	say := func(code string, err error) {
 		r := Reply{Code: code}
 		if err != nil {
-			r.Error = err.Error()
-			slog.Warn("sending on", "stream", q.Name, "code", code, "err", err)
+			r.Error = withoutKey(err.Error(), q.Key)
+			slog.Warn("sending on", "stream", q.Name, "code", code, "err", r.Error)
 		} else {
 			slog.Info("sending on", "stream", q.Name, "code", code)
 		}

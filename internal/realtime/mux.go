@@ -1,6 +1,7 @@
 package realtime
 
 import (
+	"bytes"
 	"encoding/binary"
 	"net"
 	"net/netip"
@@ -15,13 +16,14 @@ import (
 
 const (
 	waiting = 4096 // datagrams from viewers
-	maxWays = 20_000
+	maxWays = 16   // addresses of one viewer; a telephone changes its network now and then
 )
 
 // Way is how a datagram gets back to a viewer.
 type Way struct {
 	videolink.Datagram // addresses only
 	Send               func(videolink.Datagram)
+	user               *user
 }
 
 // port looks like a UDP socket to Pion. The datagrams come from the engine.
@@ -30,8 +32,14 @@ type port struct {
 	done chan struct{}
 	once sync.Once
 
-	mu        sync.Mutex
-	ways, old map[netip.AddrPort]Way // by viewer; old ones are forgotten when they are not used
+	mu    sync.Mutex
+	users map[string]*user // by the name that we have given to a viewer
+	ways  map[netip.AddrPort]Way
+}
+
+// user is a viewer who may send us datagrams.
+type user struct {
+	addrs []netip.AddrPort
 }
 
 type packet struct {
@@ -40,45 +48,102 @@ type packet struct {
 }
 
 func newPort() *port {
-	return &port{in: make(chan packet, waiting), done: make(chan struct{}), ways: map[netip.AddrPort]Way{}}
+	return &port{in: make(chan packet, waiting), done: make(chan struct{}), users: map[string]*user{}, ways: map[netip.AddrPort]Way{}}
 }
 
 func (p *port) way(a netip.AddrPort) (Way, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	w, ok := p.ways[a]
-	if !ok {
-		if w, ok = p.old[a]; ok {
-			p.keep(a, w)
-		}
-	}
 	return w, ok
 }
 
-func (p *port) keep(a netip.AddrPort, w Way) {
-	if len(p.ways) >= maxWays { // addresses are cheap to invent
-		p.old, p.ways = p.ways, map[netip.AddrPort]Way{}
-	}
-	p.ways[a] = w
+func (p *port) invite(name string) {
+	p.mu.Lock()
+	p.users[name] = &user{}
+	p.mu.Unlock()
 }
 
-// isSTUN recognises the first packet of a viewer. SRT, which shares the port,
-// has a message number there.
+func (p *port) forget(name string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	u := p.users[name]
+	if u == nil {
+		return
+	}
+	delete(p.users, name)
+	for _, a := range u.addrs {
+		delete(p.ways, a)
+	}
+}
+
+// greet notes the address of a viewer who shows the name that we gave him.
+func (p *port) greet(name string, a netip.AddrPort, w Way) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	u := p.users[name]
+	if u == nil {
+		return false
+	}
+	old, known := p.ways[a]
+	switch {
+	case known && old.user != u: // nobody takes over the address of another viewer
+		return true
+	case !known && len(u.addrs) >= maxWays:
+		return false
+	case !known:
+		u.addrs = append(u.addrs, a)
+	}
+	w.user = u
+	p.ways[a] = w
+	return true
+}
+
+const (
+	stunRequest = 1
+	stunUser    = 6
+)
+
+// isSTUN recognises the packets that look for a way. SRT, which shares the
+// port, has a message number there.
 func isSTUN(b []byte) bool {
 	return len(b) >= 20 && b[0] < 4 && binary.BigEndian.Uint32(b[4:]) == 0x2112A442
 }
 
+// calledUser is the name in a STUN request, up to the colon: the part that
+// comes from us.
+func calledUser(b []byte) string {
+	for b = b[20:]; len(b) >= 4; {
+		kind, n := binary.BigEndian.Uint16(b), int(binary.BigEndian.Uint16(b[2:]))
+		if b = b[4:]; n > len(b) {
+			break
+		}
+		if kind == stunUser {
+			name, _, _ := bytes.Cut(b[:n], []byte(":"))
+			return string(name)
+		}
+		b = b[min((n+3)&^3, len(b)):]
+	}
+	return ""
+}
+
 // put takes a datagram if it belongs to WebRTC.
 func (p *port) put(d videolink.Datagram, send func(videolink.Datagram)) bool {
-	if isSTUN(d.Data) {
-		p.mu.Lock()
-		p.keep(d.Client, Way{videolink.Datagram{Peer: d.Peer, Client: d.Client, Server: d.Server}, send})
-		p.mu.Unlock()
-	} else if _, ok := p.way(d.Client); !ok {
-		return false
+	b := d.Data
+	switch {
+	case isSTUN(b) && binary.BigEndian.Uint16(b) == stunRequest:
+		if !p.greet(calledUser(b), d.Client, Way{Datagram: videolink.Datagram{Peer: d.Peer, Client: d.Client, Server: d.Server}, Send: send}) {
+			return true // of nobody
+		}
+	case len(b) >= 2 && b[0]&0xC0 == 0x80 && (b[1] < 192 || b[1] > 223):
+		return false // RTP: viewers send no pictures, only reports about ours
+	default:
+		if _, ok := p.way(d.Client); !ok {
+			return false
+		}
 	}
 	select {
-	case p.in <- packet{d.Client, append([]byte(nil), d.Data...)}:
+	case p.in <- packet{d.Client, append([]byte(nil), b...)}:
 	default: // like a full buffer of the system
 	}
 	return true

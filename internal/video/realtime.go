@@ -27,6 +27,7 @@ const (
 	sdpType    = "application/sdp"
 	soundIdle  = 30 * time.Second // the sound is converted for so long after the last viewer
 	soundQueue = 200              // packets; about four seconds
+	soundJobs  = 2                // of one station: one ends while the next begins
 )
 
 type instant struct {
@@ -39,6 +40,7 @@ type instant struct {
 	watched time.Time
 
 	silent atomic.Bool // the sound cannot be converted
+	jobs   atomic.Int32
 }
 
 // soundRun is one connection to the transcoder.
@@ -84,13 +86,17 @@ func (x *instant) feed(p *av.Packet, v *av.Video, a *av.Audio) {
 		r = nil
 	}
 	if r == nil {
-		if now.Before(x.retry) {
+		if now.Before(x.retry) || x.jobs.Load() >= soundJobs {
 			return
 		}
 		r = &soundRun{in: make(chan *av.Packet, soundQueue), audio: a, gone: make(chan struct{})}
 		x.run = r
 		x.silent.Store(false)
-		x.st.s.work.Go(func() { x.work(r) })
+		x.jobs.Add(1)
+		x.st.s.work.Go(func() {
+			defer x.jobs.Add(-1)
+			x.work(r)
+		})
 	}
 	r.last = p.DTS
 	select {

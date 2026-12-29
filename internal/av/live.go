@@ -21,6 +21,8 @@ const (
 	audioSlack   = Clock / 10        // smaller differences to the clock of the samples are rounding
 	maxSegBytes  = 128 << 20         // of one segment
 	maxPartItems = 4000              // samples of one part
+	maxSegments  = 300               // many more than a stream with a sound clock needs
+	maxAhead     = 5                 // parts that a player may ask for before they exist
 	besideMin    = 3                 // segments of another quality before it is offered
 	besideLate   = 3                 // and how far it may be behind
 	cutSlack     = Clock / 500       // times of an encoder are rounded to milliseconds
@@ -133,6 +135,7 @@ type Live struct {
 	keyEvery          int64
 	joined            cut  // of the current segment, in another quality
 	broken            bool // the next segment does not continue the last one
+	breaks            int
 
 	pictures int
 	seen     []mark
@@ -377,7 +380,7 @@ func (l *Live) finish() {
 	s.Done = true
 	l.target = max(l.target, int(math.Round(float64(s.Dur)/Clock)))
 	l.segs = append(l.segs, s)
-	if l.first() > keptMore {
+	if l.first() > keptMore || len(l.segs) > maxSegments {
 		l.segs = append([]*Segment{}, l.segs[1:]...) // the old list would keep the dropped one in memory
 	}
 	l.notify()
@@ -414,7 +417,11 @@ func (l *Live) Break() {
 	l.mu.Lock()
 	l.open, l.broken, l.seen = false, true, nil
 	l.mu.Unlock()
+	l.breaks++
 }
+
+// Breaks counts how often a running stream has ended. Only for the writer.
+func (l *Live) Breaks() int { return l.breaks }
 
 // Reset forgets everything, because the broadcast is over. Numbers go on.
 func (l *Live) Reset() {
@@ -484,7 +491,7 @@ func (l *Live) Ready() (h *Head, bandwidth int, ok bool) {
 }
 
 // Wait blocks until part number part of segment seq exists; part -1 means the
-// whole segment. It reports false when done is closed first or seq is too far ahead.
+// whole segment. It reports false when done is closed first or when that is too far ahead.
 func (l *Live) Wait(done <-chan struct{}, seq uint64, part int) bool {
 	for {
 		l.mu.Lock()
@@ -494,7 +501,11 @@ func (l *Live) Wait(done <-chan struct{}, seq uint64, part int) bool {
 		}
 		ok := seq < last || l.cur != nil && seq == last && part >= 0 && part < len(l.cur.Parts)
 		ch := l.changed
-		far := seq > last+2
+		next := 0 // part
+		if l.cur != nil && seq == last {
+			next = len(l.cur.Parts)
+		}
+		far := seq > last+2 || part > next+maxAhead
 		l.mu.Unlock()
 		if ok {
 			return true

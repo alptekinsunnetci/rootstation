@@ -70,6 +70,7 @@ type Conn struct {
 	rate, speed uint32
 	total       int64
 	missing     int64
+	kmAt        time.Time // when the last key was worked out
 	again       int64
 }
 
@@ -373,6 +374,13 @@ func (c *Conn) skipAll() {
 // newKeys changes the key of a running stream.
 func (c *Conn) newKeys(b []byte) {
 	if !slices.Equal(b, c.kmLast) {
+		// Every key costs some milliseconds, and all encoders and viewers wait
+		// meanwhile. Encoders repeat the message until it is answered.
+		now := time.Now()
+		if now.Sub(c.kmAt) < time.Second {
+			return
+		}
+		c.kmAt = now
 		k, err := readKeys(b, c.pass)
 		if err != nil {
 			return

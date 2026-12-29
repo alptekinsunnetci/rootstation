@@ -126,3 +126,45 @@ func TestServeUDP(t *testing.T) {
 		t.Error("two clients look the same")
 	}
 }
+
+// One address must not take all places.
+func TestManyPorts(t *testing.T) {
+	open := func() *net.UDPConn {
+		u, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { u.Close() })
+		return u
+	}
+	target, front := open(), open()
+	target.SetReadBuffer(4 << 20)
+	go ServeUDP(front, target.LocalAddr().String())
+	for range maxFromOne + 50 {
+		open().WriteToUDP([]byte("x"), front.LocalAddr().(*net.UDPAddr))
+		time.Sleep(time.Millisecond)
+	}
+	from := map[netip.AddrPort]bool{}
+	b := make([]byte, 2000)
+	target.SetReadDeadline(time.Now().Add(time.Second))
+	for {
+		_, a, err := target.ReadFromUDPAddrPort(b)
+		if err != nil {
+			break
+		}
+		from[a] = true
+	}
+	if len(from) != maxFromOne {
+		t.Error(len(from), "clients of one address")
+	}
+	// Those that never got an answer make room soon.
+	time.Sleep(unanswered)
+	open().WriteToUDP([]byte("yeni"), front.LocalAddr().(*net.UDPAddr))
+	target.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if n, _, err := target.ReadFromUDPAddrPort(b); err != nil || !strings.HasSuffix(string(b[:n]), "yeni") {
+		t.Error("no room after a while:", err)
+	}
+	if origin(netip.MustParseAddr("2001:db8::1")) != origin(netip.MustParseAddr("2001:db8::ffff:1")) {
+		t.Error("addresses of one IPv6 line count apart")
+	}
+}

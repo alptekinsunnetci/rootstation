@@ -78,6 +78,7 @@ Nearly everything is set in the panel. Some things belong to the server and are 
 | `IMAGE_PREFIX`, `VERSION` | See [ready-made images](install.md#ready-made-images) |
 | `BACKUP_DIR` | Folder for the [backups](#backup) of the panel. Empty: a Docker volume. |
 | `MAX_TRANSCODERS` | Most video stations with [more qualities](video.md#more-qualities) at the same time. Empty: 1 per 4 processor cores. |
+| `VIDEO_MEMORY` | Most memory for video stations. The service keeps the last half minute of every stream, about 30 MB with 8,000 kbps; viewers and other platforms need some more. When it runs out only the video stations are interrupted. Default: `4g`. |
 | `FORWARD_PRIVATE` | `1` lets video stations send to [other platforms](video.md#other-platforms) in private networks, too. Empty: only to the internet, so that station owners cannot reach your internal servers. |
 | `RECORD_DIR` | Folder for the [recordings](video.md#recordings) of video stations. It must belong to user 10001. Empty: a Docker volume. |
 | `CLICKHOUSE_VERSION` | Version of the statistics database |

@@ -77,6 +77,9 @@ func (s *Service) recordingFile(w *counter, r *request, st *station, sid, name, 
 		return
 	}
 	v, err := s.touch(r, st, sid, kindRecording)
+	if err == nil && !s.admit(v) {
+		err = errGreedy
+	}
 	if err != nil {
 		s.metrics.rejected.Add(1)
 		refusal(w, err)
@@ -119,6 +122,11 @@ func (s *Service) recordingFile(w *counter, r *request, st *station, sid, name, 
 		return
 	}
 	defer f.Close()
+	if r.Method != http.MethodHead && !s.spend(v, size) { // before, because the size comes from the address
+		s.metrics.rejected.Add(1)
+		refusal(w, errGreedy)
+		return
+	}
 	w.Header().Set("Content-Type", "video/mp4")
 	w.Header().Set("Cache-Control", "private, max-age=3600")
 	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))

@@ -36,7 +36,7 @@ const (
 	edgeFetches  = 300              // at the same time
 	edgeFetch    = 30 * time.Second // longest time for one
 	edgeIdle     = 20 * time.Second // like in the video service
-	edgePerView  = 8                // requests of one viewer at the same time
+	edgeAsk      = 100              // questions about sessions at the same time
 	edgeViewers  = 100_000
 )
 
@@ -46,7 +46,8 @@ type videoEdge struct {
 	size    int64
 	viewers map[string]*edgeViewer // by session and address
 
-	slots chan struct{}
+	slots chan struct{} // for pieces
+	asks  chan struct{} // apart from them, so that new viewers get in at any time
 }
 
 // edgeFile is an answer of the main server that several viewers share.
@@ -65,12 +66,14 @@ type edgeViewer struct {
 	last               time.Time
 	status             int // of the last answer of the main server
 	open               int // requests that are running
+	fetches            int // pieces on their way because of him, even if he no longer waits
+	load               videolink.Allowance
 	fresh              bool
 }
 
 func (v *videoEdge) init() {
 	v.files, v.viewers = map[string]*edgeFile{}, map[string]*edgeViewer{}
-	v.slots = make(chan struct{}, edgeFetches)
+	v.slots, v.asks = make(chan struct{}, edgeFetches), make(chan struct{}, edgeAsk)
 }
 
 // count is the number of viewers on this edge.
@@ -187,7 +190,8 @@ func (e *Engine) edgeStream(w *recorder, r *http.Request, o *originClient, id, p
 		return
 	}
 	v := &e.video.edge
-	x, status := e.edgeViewer(r, o, id, parts[0], w.access.URL)
+	kbps := e.videoKbps(id)
+	x, status := e.edgeViewer(r, o, id, parts[0], w.access.URL, kbps)
 	if status != http.StatusOK {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Retry-After", "30")
@@ -199,10 +203,11 @@ func (e *Engine) edgeStream(w *recorder, r *http.Request, o *originClient, id, p
 		v.mu.Lock()
 		x.open--
 		x.Bytes += w.bytes
+		x.load.Take(w.bytes, kbps, time.Now())
 		v.mu.Unlock()
 		e.video.flow.bytes.Add(w.bytes)
 	}()
-	f, err := v.get(r.Context(), o, key, keep)
+	f, err := v.get(r.Context(), o, x, key, keep)
 	if err != nil {
 		e.edgeProblem(w, err)
 		return
@@ -252,7 +257,7 @@ func edgeName(station, quality, file string, q url.Values) (name string, keep ti
 
 // edgeViewer finds the session of a request. A new one has to be accepted by
 // the main server first.
-func (e *Engine) edgeViewer(r *http.Request, o *originClient, station, session, path string) (*edgeViewer, int) {
+func (e *Engine) edgeViewer(r *http.Request, o *originClient, station, session, path string, kbps int) (*edgeViewer, int) {
 	v := &e.video.edge
 	client := e.clientAddr(r)
 	key := station + " " + session + " " + client.Addr().String()
@@ -263,7 +268,7 @@ func (e *Engine) edgeViewer(r *http.Request, o *originClient, station, session, 
 			return nil, 0
 		case x.status != http.StatusOK:
 			return nil, x.status
-		case x.open >= edgePerView:
+		case x.open >= videolink.PerViewer, x.fetches >= videolink.PerViewer, !x.load.Take(0, kbps, time.Now()):
 			return nil, http.StatusTooManyRequests
 		}
 		x.open++
@@ -305,10 +310,18 @@ func (e *Engine) edgeViewer(r *http.Request, o *originClient, station, session, 
 	return take()
 }
 
+// videoKbps is the limit of the station's encoder.
+func (e *Engine) videoKbps(id string) int {
+	if c := (*e.video.stations.Load())[id]; c != nil {
+		return c.MaxBitrateKbps
+	}
+	return 0
+}
+
 func (v *videoEdge) post(ctx context.Context, o *originClient, what string, in, out any) (int, error) {
 	select {
-	case v.slots <- struct{}{}:
-		defer func() { <-v.slots }()
+	case v.asks <- struct{}{}:
+		defer func() { <-v.asks }()
 	case <-ctx.Done():
 		return 0, ctx.Err()
 	}
@@ -333,7 +346,7 @@ func (v *videoEdge) post(ctx context.Context, o *originClient, what string, in, 
 }
 
 // get returns a piece from memory, or fetches it once for all who want it.
-func (v *videoEdge) get(ctx context.Context, o *originClient, key string, keep time.Duration) (*edgeFile, error) {
+func (v *videoEdge) get(ctx context.Context, o *originClient, x *edgeViewer, key string, keep time.Duration) (*edgeFile, error) {
 	now := time.Now()
 	v.mu.Lock()
 	f := v.files[key]
@@ -343,7 +356,13 @@ func (v *videoEdge) get(ctx context.Context, o *originClient, key string, keep t
 		}
 		f = &edgeFile{ready: make(chan struct{})}
 		v.files[key] = f
-		go v.fetch(o, key, f, keep) // goes on when the first viewer leaves
+		x.fetches++
+		go func() { // goes on when the first viewer leaves
+			v.fetch(o, key, f, keep)
+			v.mu.Lock()
+			x.fetches--
+			v.mu.Unlock()
+		}()
 	}
 	f.used = now
 	if keep == edgeKeep && !f.until.IsZero() && f.status == http.StatusOK {

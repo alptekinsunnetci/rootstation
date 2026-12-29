@@ -268,3 +268,20 @@ func FuzzPacket(f *testing.F) {
 		}
 	})
 }
+
+// Working out a key takes some milliseconds, in which nobody else is served.
+func TestManyKeys(t *testing.T) {
+	km := make([]byte, 72)
+	be.PutUint32(km, 0x12<<24|0x2029<<8|1)
+	km[8], km[14], km[15] = 2, 4, 8
+	c := &Conn{l: Listen(Config{Send: func(netip.AddrPort, []byte) {}}), pass: secret, keys: &keys{}}
+	defer c.l.Close()
+	begin := time.Now()
+	for i := range 2000 {
+		km[20] = byte(i)
+		c.newKeys(km)
+	}
+	if d := time.Since(begin); d > 300*time.Millisecond {
+		t.Error("2000 messages take", d)
+	}
+}

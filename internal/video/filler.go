@@ -63,7 +63,7 @@ func (st *station) play(ctx context.Context, src *source, name string, until tim
 		return err
 	}
 	defer f.Close()
-	in := input{st: st, src: src}
+	in := input{st: st, src: src, breaks: st.live.Breaks()}
 	begin, end := time.Now(), int64(0)
 	wait := time.NewTimer(0)
 	defer wait.Stop()

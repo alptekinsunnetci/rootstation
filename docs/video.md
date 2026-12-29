@@ -171,6 +171,9 @@ viewers of the server and of each station.
 Viewers appear in the same statistics, reports, access log and [5651 archive](5651.md) as listeners, with the same
 [retention times](privacy.md). Blocked addresses can neither send nor watch.
 
+One viewer can fetch about a minute of the stream at once, and over a longer time twice the bit rate limit of the station. Players need
+less. An encoder whose clock jumps more than five times within ten seconds is disconnected, and the page of the station shows why.
+
 ## Several servers
 
 [Edge servers](cluster.md) pass on video, too. The encoder sends to the main server, and viewers get their addresses from it as

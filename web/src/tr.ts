@@ -849,6 +849,7 @@ export const tr: Record<string, string> = {
   'The data of the encoder were damaged.': 'Yayın programından gelen veriler bozuktu.',
   'The encoder stopped sending. Check its line to the internet.': 'Yayın programı veri göndermeyi bıraktı. İnternet bağlantısını denetle.',
   'The encoder sent no pictures.': 'Yayın programı görüntü göndermedi.',
+  'The clock of the encoder jumped again and again. Restart the encoder.': 'Yayın programının saati sürekli sıçradı. Programı yeniden başlat.',
   'The video service is not installed on this server.': 'Video servisi bu sunucuda kurulu değil.',
   'The streaming engine has to be updated before you can add a video station. You find this under System.': 'Video istasyonu eklemeden önce yayın motoru güncellenmeli. Bunu Sistem sayfasında bulursun.',
   'A video station does not have this.': 'Video istasyonunda bu yok.',

@@ -274,13 +274,19 @@ func (s *Service) hls(w *counter, r *request, st *station, path string) {
 		return
 	}
 	v, err := s.touch(r, st, sid, "video")
+	if err == nil && !s.admit(v) {
+		err = errGreedy
+	}
 	if err != nil {
 		s.metrics.rejected.Add(1)
 		refusal(w, err)
 		return
 	}
 	r.quiet = !s.snap.Load().Limits.LogHLSRequests
-	defer func() { s.sent(v, st, r.bytes) }()
+	defer func() {
+		s.spend(v, r.bytes)
+		s.sent(v, st, r.bytes)
+	}()
 	s.liveFile(w, r, st, live, file)
 }
 

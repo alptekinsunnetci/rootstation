@@ -10,9 +10,20 @@ import (
 )
 
 const (
-	maxClients = 1000
-	silent     = time.Minute // after that a client is forgotten
+	maxClients = 4000
+	maxFromOne = 200             // of them from one address; many viewers can share one
+	silent     = time.Minute     // after that a client is forgotten
+	unanswered = 5 * time.Second // the same, while the target has never answered
 )
+
+// origin is what one customer of a provider has: an IPv4 address or an IPv6 /64.
+func origin(a netip.Addr) netip.Addr {
+	if a = a.Unmap(); a.Is6() {
+		p, _ := a.WithZone("").Prefix(64)
+		return p.Addr()
+	}
+	return a
+}
 
 // DatagramHeader stands in front of every datagram (PROXY protocol, version 2).
 func DatagramHeader(src, dst netip.AddrPort) []byte {
@@ -35,6 +46,7 @@ func ServeUDP(u *net.UDPConn, target string) error {
 	local := u.LocalAddr().(*net.UDPAddr).AddrPort()
 	var mu sync.Mutex
 	clients := map[netip.AddrPort]net.Conn{}
+	count := map[netip.Addr]int{}
 	defer func() {
 		mu.Lock()
 		defer mu.Unlock()
@@ -53,7 +65,7 @@ func ServeUDP(u *net.UDPConn, target string) error {
 		}
 		mu.Lock()
 		c := clients[from]
-		full := len(clients) >= maxClients
+		full := len(clients) >= maxClients || c == nil && count[origin(from.Addr())] >= maxFromOne
 		mu.Unlock()
 		if c == nil {
 			if full {
@@ -65,17 +77,25 @@ func ServeUDP(u *net.UDPConn, target string) error {
 			c.(*net.UDPConn).SetWriteBuffer(1 << 20)
 			mu.Lock()
 			clients[from] = c
+			count[origin(from.Addr())]++
 			mu.Unlock()
 			go func() {
 				defer func() {
 					c.Close()
 					mu.Lock()
 					delete(clients, from)
+					if k := origin(from.Addr()); count[k] > 1 {
+						count[k]--
+					} else {
+						delete(count, k)
+					}
 					mu.Unlock()
 				}()
 				b := make([]byte, 4096)
+				wait := unanswered
+				end := time.Now().Add(wait)
 				for {
-					c.SetReadDeadline(time.Now().Add(silent))
+					c.SetReadDeadline(end)
 					n, err := c.Read(b)
 					if ne := net.Error(nil); errors.As(err, &ne) && ne.Timeout() || errors.Is(err, net.ErrClosed) {
 						return
@@ -84,6 +104,8 @@ func ServeUDP(u *net.UDPConn, target string) error {
 						time.Sleep(10 * time.Millisecond)
 						continue
 					}
+					wait = silent
+					end = time.Now().Add(wait)
 					u.WriteToUDPAddrPort(b[:n], from)
 				}
 			}()

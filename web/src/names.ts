@@ -48,6 +48,7 @@ export function videoProblem(code: string, limit: number): string {
     damaged: t('The data of the encoder were damaged.'),
     timeout: t('The encoder stopped sending. Check its line to the internet.'),
     no_pictures: t('The encoder sent no pictures.'),
+    jumps: t('The clock of the encoder jumped again and again. Restart the encoder.'),
     backup: t('The backup video cannot be played. Upload it again.'),
   }
   return texts[code] ?? code
