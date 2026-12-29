@@ -22,9 +22,10 @@ import (
 
 // States of a station.
 const (
-	Idle = "idle"
-	Live = "live"
-	Hold = "hold" // the encoder is gone, viewers wait for it
+	Idle   = "idle"
+	Live   = "live"
+	Hold   = "hold"        // the encoder is gone, viewers wait for it
+	Backup = "backup_file" // and see the backup video meanwhile
 )
 
 const (
@@ -57,6 +58,13 @@ type station struct {
 	watching  int // recordings, guarded by viewers.mu
 	rec       *recorder
 	recording atomic.Bool
+
+	ladder ladder    // smaller qualities
+	fillAt time.Time // when the backup video begins; guarded by mu
+
+	posterAt time.Time // only for tick
+	drawing  atomic.Bool
+	picture  atomic.Pointer[[]byte]
 }
 
 // problem is the last reason why an encoder was refused or cut off. The panel
@@ -69,7 +77,8 @@ type problem struct {
 // source is a connected encoder.
 type source struct {
 	id      string
-	conn    net.Conn
+	conn    io.Closer
+	filler  bool // not an encoder but the backup video
 	started time.Time
 	encoder string
 	secure  bool
@@ -84,6 +93,7 @@ func (s *Service) newStation(c *config.Station) *station {
 	st.cfg.Store(c)
 	st.rec = newRecorder(st)
 	st.live.Finished = st.rec.add
+	st.ladder.st = st
 	return st
 }
 
@@ -128,6 +138,7 @@ func (st *station) remove() {
 		<-src.done
 	}
 	st.live.Reset()
+	st.ladder.reset()
 	st.rec.close()
 	st.s.endViewers(st, "station_removed")
 }
@@ -143,7 +154,7 @@ func (st *station) attach(src *source) bool {
 		}
 		old := st.src
 		if old == nil {
-			st.src, st.idle = src, time.Time{}
+			st.src, st.idle, st.fillAt = src, time.Time{}, time.Time{}
 			st.mu.Unlock()
 			return true
 		}
@@ -155,6 +166,7 @@ func (st *station) attach(src *source) bool {
 
 func (st *station) detach(src *source, wait time.Duration) {
 	st.live.Break()
+	st.ladder.stop()
 	st.mu.Lock()
 	st.src, st.idle = nil, time.Now().Add(wait)
 	st.mu.Unlock()
@@ -167,10 +179,20 @@ func (st *station) tick(now time.Time) {
 	if over {
 		st.idle = time.Time{}
 	}
+	fill := st.src == nil && !st.fillAt.IsZero() && now.After(st.fillAt)
+	if fill {
+		st.fillAt = time.Time{}
+	}
 	st.mu.Unlock()
+	if fill && !over {
+		st.s.work.Go(st.fill)
+	}
+	st.poster(now)
 	if over {
 		st.live.Reset()
+		st.ladder.reset()
 		st.rec.add(nil)
+		st.picture.Store(nil)
 		slog.Info("the video stream is over", "station", st.id)
 	}
 }
@@ -179,6 +201,8 @@ func (st *station) state() (state string, src *source) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	switch {
+	case st.src != nil && st.src.filler:
+		return Backup, nil
 	case st.src != nil && st.src.running.Load():
 		return Live, st.src
 	case !st.idle.IsZero() || st.src != nil:
@@ -272,13 +296,21 @@ func (s *Service) handleEncoder(raw net.Conn, introduced func()) {
 		if r := src.reason.Load(); r != nil {
 			reason = *r
 		}
-		wait := s.cfg.Hold
+		wait, fill := s.cfg.Hold, time.Time{}
 		switch reason {
 		case "eof":
 			wait = min(wait, quietEnd)
-		case "client_gone", "timeout", "replaced", "kicked", "shutdown", "new_key", "station_removed":
+		case "shutdown", "new_key", "station_removed":
+		case "client_gone", "timeout", "replaced", "kicked":
+			fill = time.Now().Add(min(fillAfter, wait/2))
 		default:
+			fill = time.Now().Add(min(fillAfter, wait/2))
 			st.note(reason)
+		}
+		if st.cfg.Load().Video.Backup != "" {
+			st.mu.Lock()
+			st.fillAt = fill
+			st.mu.Unlock()
 		}
 		st.detach(src, wait)
 		s.metrics.sources.Add(-1)
@@ -370,14 +402,23 @@ func (in *input) write(p *av.Packet, v *av.Video, a *av.Audio, now time.Time) er
 		in.src.running.Store(true)
 		list := in.pending
 		in.pending = nil
+		in.st.live.Filler = in.src.filler
 		for _, p := range list {
-			if err := in.st.live.Write(p, v, a, now); err != nil {
+			if err := in.pass(p, v, a, now); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
-	return in.st.live.Write(p, v, a, now)
+	return in.pass(p, v, a, now)
+}
+
+func (in *input) pass(p *av.Packet, v *av.Video, a *av.Audio, now time.Time) error {
+	if err := in.st.live.Write(p, v, a, now); err != nil {
+		return err
+	}
+	in.st.ladder.feed(p, v, a, now)
+	return nil
 }
 
 // receive reads the stream until it ends and returns why.

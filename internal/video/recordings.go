@@ -54,6 +54,20 @@ func (s *Service) recordingMaster(w http.ResponseWriter, r *request, st *station
 		int(float64(x.Bytes)*8/max(x.Seconds, 1)*1.5), x.Width, x.Height, x.Codecs, st.id, s.newSession(), name)
 }
 
+func (s *Service) recordingPicture(w http.ResponseWriter, r *request, st *station, id string) {
+	x, ok := s.mayWatch(st, id, r.URL.Query().Get("key"))
+	if !ok {
+		s.noRecording(w)
+		return
+	}
+	b, err := os.ReadFile(s.library.file(&x, ".jpg"))
+	if err != nil {
+		s.noRecording(w)
+		return
+	}
+	sendPoster(w, b, 3600)
+}
+
 // recordingFile serves a file of the HLS form of a recording.
 func (s *Service) recordingFile(w *counter, r *request, st *station, sid, name, file string) {
 	id, key, _ := strings.Cut(name, "~")
@@ -123,20 +137,25 @@ type shown struct {
 	Height  int       `json:"height"`
 	Page    string    `json:"page"`
 	HLS     string    `json:"hls"`
+	Poster  string    `json:"poster,omitempty"`
 }
 
 func (s *Service) publicRecordings(st *station) []shown {
 	out := []shown{}
 	for _, r := range s.library.of(st.id) {
 		if r.Done && r.Public && len(out) < listedRecordings {
-			out = append(out, describe(&r))
+			out = append(out, s.describe(&r))
 		}
 	}
 	return out
 }
 
-func describe(r *recording) shown {
-	return shown{ID: r.ID, Title: r.Title, Began: r.Began, Seconds: int(r.Seconds), Width: r.Width, Height: r.Height,
+func (s *Service) describe(r *recording) shown {
+	poster := ""
+	if _, err := os.Stat(s.library.file(r, ".jpg")); err == nil {
+		poster = "/" + r.Station + "/rec/" + r.ID + ".jpg"
+	}
+	return shown{Poster: poster, ID: r.ID, Title: r.Title, Began: r.Began, Seconds: int(r.Seconds), Width: r.Width, Height: r.Height,
 		Page: "/" + r.Station + "/v/" + r.ID, HLS: "/" + r.Station + "/rec/" + r.ID + ".m3u8"}
 }
 

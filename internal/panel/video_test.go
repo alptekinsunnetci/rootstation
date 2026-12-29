@@ -2,10 +2,14 @@ package panel
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -62,7 +66,6 @@ func TestVideoStation(t *testing.T) {
 	}
 	// What only a radio station has.
 	a.do("POST", "/stations/tv/mounts", m{"name": "canli"}, 409, nil)
-	a.do("PUT", "/stations/tv/backup-file?name=x.mp3", []byte("x"), 409, nil)
 	a.do("GET", "/stations/tv/profile", nil, 404, nil)
 
 	e.eventually("port for encoders open", func() bool { return e.engine.VideoAddr() != "" })
@@ -146,6 +149,31 @@ func TestVideoStation(t *testing.T) {
 		}
 		return get("tv").TrafficBytes > 0
 	})
+
+	// Smaller qualities and the video for interruptions.
+	a.do("PUT", "/stations/tv/admin", m{"quotas": m{"max_mounts": 1, "max_bitrate_kbps": 8000}, "qualities": []int{123}}, 400, nil)
+	a.do("PUT", "/stations/tv/admin", m{"quotas": m{"max_mounts": 1, "max_bitrate_kbps": 8000}, "qualities": []int{480, 360}}, 204, nil)
+	var still bytes.Buffer
+	png.Encode(&still, image.NewRGBA(image.Rect(0, 0, 64, 64)))
+	backup := func(status string) func() bool {
+		return func() bool {
+			b := get("tv").Backup
+			return b != nil && len(b.Variants) == 1 && b.Variants[0].Codec == "video" && b.Variants[0].Status == status
+		}
+	}
+	a.do("PUT", "/stations/tv/backup-file?name=x.mp4", []byte("x"), 204, nil)
+	e.eventually("damaged backup video refused", backup("error"))
+	a.do("PUT", "/stations/tv/backup-file?name=x.png", still.Bytes(), 204, nil)
+	e.eventually("backup video", backup("ready"))
+	snap, err := e.panel.buildSnapshot(t.Context(), e.panel.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range snap.Stations {
+		if s.ID == "tv" && (s.Video.Backup == "" || !slices.Equal(s.Video.Qualities, []int{480, 360})) {
+			t.Fatalf("%+v", s.Video)
+		}
+	}
 
 	// Recording is switched on during the broadcast.
 	a.do("PUT", "/stations/tv/admin", m{"quotas": m{"max_mounts": 1, "max_bitrate_kbps": 8000}, "record_gb": 0}, 204, nil)

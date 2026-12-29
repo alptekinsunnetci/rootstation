@@ -107,7 +107,7 @@ func (l *library) save(r *recording) error {
 
 func (l *library) erase(r *recording) error {
 	var err error
-	for _, ext := range []string{".json", ".idx", ".mp4"} { // without .json nobody looks for the others
+	for _, ext := range []string{".json", ".idx", ".mp4", ".jpg"} { // without .json nobody looks for the others
 		if e := os.Remove(l.file(r, ext)); e != nil && !errors.Is(e, os.ErrNotExist) {
 			err = errors.Join(err, e)
 		}

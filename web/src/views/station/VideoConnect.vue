@@ -4,8 +4,9 @@ import { api } from '../../api'
 import Copy from '../../components/Copy.vue'
 import { num, since, when } from '../../format'
 import { t } from '../../i18n'
-import { videoProblem } from '../../names'
+import { qualityProblem, videoProblem } from '../../names'
 import type { Station } from '../../types'
+import BackupVideo from './BackupVideo.vue'
 import { ask, useAction } from '../../ui'
 
 const props = defineProps<{ s: Station }>()
@@ -72,6 +73,7 @@ const connection = computed(() => (live.value?.protocol ?? '').toUpperCase() + '
           </tbody>
         </table>
       </section>
+      <BackupVideo :s="s" @changed="emit('changed')" />
     </div>
 
     <div class="stack">
@@ -85,13 +87,15 @@ const connection = computed(() => (live.value?.protocol ?? '').toUpperCase() + '
             <div><dt>{{ t('Connected for') }}</dt><dd>{{ since(live.source_since!) }}</dd></div>
             <div><dt>{{ t('Connection') }}</dt><dd>{{ connection }}</dd></div>
             <div><dt>{{ t('Encoder') }}</dt><dd>{{ live.encoder || '–' }}</dd></div>
+            <div v-if="s.video?.qualities?.length"><dt>{{ t('Smaller qualities') }}</dt><dd>{{ live.qualities?.map((h) => h + 'p').join(', ') || '–' }}</dd></div>
           </dl>
           <p v-if="(live.keyframe_seconds ?? 0) > 4" class="note warn">{{ t('The keyframe interval is long, so viewers are far behind and wait long for the first picture. Set it to 2 seconds in the encoder.') }}</p>
           <p v-if="live.width && !live.sound" class="note warn">{{ t('The stream has no sound.') }}</p>
+          <p v-if="live.quality_problem" class="note warn">{{ qualityProblem(live.quality_problem) }}</p>
           <button :disabled="kicking" @click="kick">{{ t('Disconnect encoder') }}</button>
           <p v-if="kickError" class="note bad" role="alert">{{ kickError }}</p>
         </template>
-        <p v-else class="empty">{{ t('No encoder is connected.') }}</p>
+        <p v-else class="empty">{{ live?.state === 'backup_file' ? t('No encoder is connected. Viewers see the backup video.') : t('No encoder is connected.') }}</p>
         <p v-if="live?.problem" class="note warn problem">{{ t('Last problem, {0}:', when(live.problem.at)) }} {{ videoProblem(live.problem.code, limit) }}</p>
       </section>
       <section class="card">

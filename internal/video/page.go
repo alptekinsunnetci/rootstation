@@ -109,12 +109,16 @@ func (s *Service) render(w http.ResponseWriter, r *request, st *station, name st
 	if name == "page.html" && c.Page.Enabled {
 		list = s.publicRecordings(st)
 	}
-	title := c.Name
+	title, poster := c.Name, ""
+	if st.picture.Load() != nil {
+		poster = "/" + st.id + "/live.jpg"
+	}
 	if rec != nil {
+		poster = rec.Poster
 		title = or(rec.Title, textsFor(r.Request).Untitled+" "+rec.Began.Format("2006-01-02")) + " · " + c.Name
 	}
 	pages.ExecuteTemplate(w, name, map[string]any{
-		"Rec": rec, "Source": source, "Recordings": list, "Title": title,
+		"Poster": poster, "Rec": rec, "Source": source, "Recordings": list, "Title": title,
 		"T": textsFor(r.Request), "Station": c, "Base": s.base(r), "HasLogo": c.Player.Logo != "", "Low": c.Video.LowLatency, "Initial": initial,
 		"Accent": template.CSS(accent), "AccentLight": isLight(accent), "Background": template.CSS(c.Player.Background), "Light": isLight(c.Player.Background),
 		"SourceURL": s.cfg.SourceURL, "LongAbout": utf8.RuneCountInString(c.Page.About)+strings.Count(c.Page.About, "\n")*40 > 400,
@@ -148,10 +152,14 @@ func (s *Service) recordingOf(r *request, st *station, id string) (*shown, strin
 	if !ok {
 		return nil, "", false
 	}
-	d, source := describe(&x), ""
-	source = d.HLS
+	d := s.describe(&x)
+	source := d.HLS
 	if !x.Public {
-		source += "?key=" + url.QueryEscape(key)
+		q := "?key=" + url.QueryEscape(key)
+		source += q
+		if d.Poster != "" {
+			d.Poster += q
+		}
 	}
 	return &d, source, true
 }

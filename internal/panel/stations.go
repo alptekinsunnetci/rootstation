@@ -12,6 +12,8 @@ import (
 
 	"rootstation.com/broadcast-server/internal/auth"
 	"rootstation.com/broadcast-server/internal/config"
+	"rootstation.com/broadcast-server/internal/media"
+	"rootstation.com/broadcast-server/internal/transcode"
 )
 
 type stationMount struct {
@@ -167,6 +169,18 @@ func loadStations(ctx context.Context, q querier, ids []string) ([]*station, err
 	return list, err
 }
 
+// backupVideo returns the converted backup of a video station.
+func (s *station) backupVideo() *backupVariant {
+	if s.Backup != nil && s.Kind == config.KindVideo {
+		for i, v := range s.Backup.Variants {
+			if v.Codec == media.CodecVideo {
+				return &s.Backup.Variants[i]
+			}
+		}
+	}
+	return nil
+}
+
 // variant returns the converted backup file that fits the mount's format.
 func (s *station) variant(m *stationMount) *backupVariant {
 	if s.Backup == nil || !m.UseFile {
@@ -219,7 +233,11 @@ func (s *Server) buildSnapshot(ctx context.Context, q querier) (*config.Snapshot
 			Player: config.Player{Accent: st.PlayerAccent, Background: st.PlayerBackground, Mount: st.PlayerMount, Logo: st.logo},
 		}
 		if st.Kind == config.KindVideo {
-			c.Kind, c.Video = st.Kind, st.Video
+			v := *st.Video
+			if b := st.backupVideo(); b != nil && b.Status == "ready" {
+				v.Backup = b.path
+			}
+			c.Kind, c.Video = st.Kind, &v
 			c.DisableHLS, c.Renditions, c.Player.Mount = false, nil, "" // of radio only
 		}
 		if st.Page.Enabled { // engines of an older version do not know it
@@ -479,7 +497,8 @@ func (c *call) stationUpdate() error {
 		PlayerMount      string `json:"player_mount"`
 
 		Video *struct {
-			LowLatency bool `json:"low_latency"`
+			LowLatency    bool `json:"low_latency"`
+			BackupMinutes *int `json:"backup_minutes,omitempty"`
 		} `json:"video,omitempty"` // only of video stations; missing: unchanged
 	}
 	if err := c.read(&in); err != nil {
@@ -498,6 +517,11 @@ func (c *call) stationUpdate() error {
 		if s.Kind == config.KindVideo && in.Video != nil {
 			v := *s.Video
 			v.LowLatency = in.Video.LowLatency
+			if m := in.Video.BackupMinutes; m != nil {
+				if v.BackupMinutes = *m; *m < 0 || *m > 24*60 {
+					return nil, invalid("the backup video can play for at most a day")
+				}
+			}
 			if err := saveVideo(c, tx, s.ID, &v); err != nil {
 				return nil, err
 			}
@@ -543,6 +567,7 @@ func (c *call) stationAdminUpdate() error {
 		Renditions []int  `json:"renditions"`
 		Quotas     quotas `json:"quotas"`
 		RecordGB   *int   `json:"record_gb,omitempty"` // only of video stations; missing: unchanged
+		Qualities  *[]int `json:"qualities,omitempty"` // likewise
 	}
 	if err := c.read(&in); err != nil {
 		return err
@@ -551,9 +576,19 @@ func (c *call) stationAdminUpdate() error {
 		return invalid("the space for recordings must be between 0 and %d GB", maxRecordGB)
 	}
 	err := c.change("station_quota", func(tx pgx.Tx, s *station) (any, error) {
-		if s.Kind == config.KindVideo && in.RecordGB != nil {
+		if s.Kind == config.KindVideo && (in.RecordGB != nil || in.Qualities != nil) {
 			v := *s.Video
-			v.RecordGB = *in.RecordGB
+			if in.RecordGB != nil {
+				v.RecordGB = *in.RecordGB
+			}
+			if in.Qualities != nil {
+				v.Qualities = *in.Qualities
+				for _, h := range v.Qualities {
+					if !slices.Contains(transcode.Heights, h) {
+						return nil, invalid("unknown quality %d", h)
+					}
+				}
+			}
 			if err := saveVideo(c, tx, s.ID, &v); err != nil {
 				return nil, err
 			}

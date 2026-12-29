@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"rootstation.com/broadcast-server/internal/auth"
+	"rootstation.com/broadcast-server/internal/av"
 	"rootstation.com/broadcast-server/internal/events"
 	"rootstation.com/broadcast-server/internal/videolink"
 )
@@ -161,6 +162,10 @@ func (s *Service) route(w *counter, r *request) {
 		return
 	}
 	if id, ok := strings.CutPrefix(rest, "rec/"); ok {
+		if name, ok := strings.CutSuffix(id, ".jpg"); ok {
+			s.recordingPicture(w, r, st, name)
+			return
+		}
 		s.recordingMaster(w, r, st, strings.TrimSuffix(id, ".m3u8"))
 		return
 	}
@@ -175,6 +180,13 @@ func (s *Service) route(w *counter, r *request) {
 		s.status(w, st)
 	case "recordings.json":
 		writeJSON(w, http.StatusOK, s.publicRecordings(st))
+	case "live.jpg":
+		b := st.picture.Load()
+		if b == nil {
+			http.Error(w, "no picture", http.StatusNotFound)
+			return
+		}
+		sendPoster(w, *b, 15)
 	case "logo":
 		s.logo(w, r, st)
 	default:
@@ -207,8 +219,17 @@ func (s *Service) master(w http.ResponseWriter, r *request, st *station) {
 	if f := h.Video.FPS; f > 0 {
 		fps = fmt.Sprintf(",FRAME-RATE=%.3f", f)
 	}
-	fmt.Fprintf(w, "#EXTM3U\n#EXT-X-VERSION:9\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-STREAM-INF:BANDWIDTH=%d,RESOLUTION=%dx%d,CODECS=\"%s\"%s\n/%s/hls/%s/main/%s.m3u8\n",
-		bandwidth, h.Video.Width, h.Video.Height, h.Codecs(), fps, st.id, s.newSession(), list)
+	sid := s.newSession()
+	fmt.Fprint(w, "#EXTM3U\n#EXT-X-VERSION:9\n#EXT-X-INDEPENDENT-SEGMENTS\n")
+	add := func(name string, h *av.Head, bandwidth int) {
+		fmt.Fprintf(w, "#EXT-X-STREAM-INF:BANDWIDTH=%d,RESOLUTION=%dx%d,CODECS=\"%s\"%s\n/%s/hls/%s/%s/%s.m3u8\n", bandwidth, h.Video.Width, h.Video.Height, h.Codecs(), fps, st.id, sid, name, list)
+	}
+	add(mainQuality, h, bandwidth)
+	for _, q := range st.ladder.ready() {
+		if h, bandwidth, ok := q.live.Ready(); ok {
+			add(q.name(), h, bandwidth)
+		}
+	}
 }
 
 // hls serves {session}/{quality}/{file}.
@@ -235,9 +256,14 @@ func (s *Service) hls(w *counter, r *request, st *station, path string) {
 		s.recordingFile(w, r, st, sid, quality, file)
 		return
 	}
-	if quality != "main" {
-		http.NotFound(w, r.Request)
-		return
+	live := st.live
+	if quality != mainQuality {
+		q := st.ladder.find(quality)
+		if q == nil {
+			gone(w)
+			return
+		}
+		live = q.live
 	}
 	v, err := s.touch(r, st, sid, "video")
 	if err != nil {
@@ -247,10 +273,9 @@ func (s *Service) hls(w *counter, r *request, st *station, path string) {
 	}
 	r.quiet = !s.snap.Load().Limits.LogHLSRequests
 	defer func() { s.sent(v, st, r.bytes) }()
-	live := st.live
 	switch {
 	case file == "media.m3u8" || file == "low.m3u8":
-		s.playlist(w, r, st, file == "low.m3u8" && st.cfg.Load().Video.LowLatency)
+		s.playlist(w, r, st, live, file == "low.m3u8" && st.cfg.Load().Video.LowLatency)
 	case strings.HasPrefix(file, "init-") && strings.HasSuffix(file, ".mp4"):
 		id, _ := strconv.ParseUint(file[5:len(file)-4], 10, 64)
 		if h := live.Head(id); h != nil {
@@ -324,7 +349,9 @@ func serve(w http.ResponseWriter, r *request, parts ...[]byte) {
 }
 
 // playlist answers at once, or when the part that the player asks for exists.
-func (s *Service) playlist(w http.ResponseWriter, r *request, st *station, low bool) {
+func (s *Service) playlist(w http.ResponseWriter, r *request, st *station, live *av.Live, low bool) {
+	ctx, cancel := context.WithTimeout(r.Context(), blockTime)
+	defer cancel()
 	if q := r.URL.Query(); low && q.Has("_HLS_msn") {
 		seq, err := strconv.ParseUint(q.Get("_HLS_msn"), 10, 64)
 		part := -1
@@ -335,14 +362,16 @@ func (s *Service) playlist(w http.ResponseWriter, r *request, st *station, low b
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), blockTime)
-		defer cancel()
-		if !st.live.Wait(ctx.Done(), seq, part) && ctx.Err() == nil {
+		if !live.Wait(ctx.Done(), seq, part) && ctx.Err() == nil {
 			http.Error(w, "that is too far ahead", http.StatusBadRequest)
 			return
 		}
 	}
-	text, ok := st.live.Playlist(low)
+	text, ok := live.Playlist(low)
+	if _, _, on := st.live.Ready(); !ok && on && !st.ladder.failed() { // a quality that begins again after the encoder was away
+		live.WaitSegment(ctx.Done())
+		text, ok = live.Playlist(low)
+	}
 	if !ok {
 		offline(w)
 		return

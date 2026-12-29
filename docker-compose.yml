@@ -58,7 +58,23 @@ services:
       - video-data:/var/lib/rootstation-video
       - ${RECORD_DIR:-recordings}:/var/lib/rootstation-recordings
       - video-run:/run/rootstation-video
+      - transcode-run:/run/rootstation-transcode
       - media:/var/lib/rootstation-media:ro
+
+  # Makes the smaller qualities of video stations. It decodes what strangers
+  # send, so it reaches nothing but its socket.
+  transcode:
+    <<: [*common, *locked]
+    image: ${IMAGE_PREFIX:-localhost/rootstation-}media:${VERSION:-local}
+    command: ["transcode"]
+    network_mode: none
+    cpu_shares: 128 # everything else goes first
+    oom_score_adj: 1000
+    healthcheck: { disable: true }
+    environment:
+      MAX_TRANSCODERS: ${MAX_TRANSCODERS:-} # empty: 1 per 4 processor cores
+    volumes:
+      - transcode-run:/run/rootstation-transcode
 
   panel:
     <<: [*common, *locked]
@@ -188,6 +204,7 @@ volumes:
   encoder-run:
   video-data:
   video-run:
+  transcode-run:
   recordings:
   panel-data:
   media:

@@ -77,6 +77,7 @@ Nearly everything is set in the panel. Some things belong to the server and are 
 | `ARCHIVE_TIMEZONE`, `NTP_SERVER` | See [5651](5651.md) |
 | `IMAGE_PREFIX`, `VERSION` | See [ready-made images](install.md#ready-made-images) |
 | `BACKUP_DIR` | Folder for the [backups](#backup) of the panel. Empty: a Docker volume. |
+| `MAX_TRANSCODERS` | Most video stations with [more qualities](video.md#more-qualities) at the same time. Empty: 1 per 4 processor cores. |
 | `RECORD_DIR` | Folder for the [recordings](video.md#recordings) of video stations. It must belong to user 10001. Empty: a Docker volume. |
 | `CLICKHOUSE_VERSION` | Version of the statistics database |
 

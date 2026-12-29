@@ -21,6 +21,9 @@ const (
 	audioSlack   = Clock / 10        // smaller differences to the clock of the samples are rounding
 	maxSegBytes  = 128 << 20         // of one segment
 	maxPartItems = 4000              // samples of one part
+	besideMin    = 3                 // segments of another quality before it is offered
+	besideLate   = 3                 // and how far it may be behind
+	cutSlack     = Clock / 500       // times of an encoder are rounded to milliseconds
 	startAt      = int64(10 * Clock) // sound may begin a little before the first picture
 )
 
@@ -45,8 +48,26 @@ type Segment struct {
 	Size  int
 	Done  bool
 
-	From int64 // time of its first picture in the clock of the source
+	// Filler is what viewers see while the encoder is gone.
+	Filler bool
+
+	from int64  // time of its first picture in the clock of the source
+	gap  uint64 // number of discontinuities up to its beginning
 }
+
+// cut is a place where a new segment begins. Other qualities of the same
+// stream begin theirs there, too, with the same number and time, so that
+// players can change between them.
+type cut struct {
+	seq   uint64
+	pts   int64 // of the key frame, in the clock of the source
+	shift int64 // from there to the time line of the segments
+	disc  bool
+	gap   uint64
+	began time.Time
+}
+
+const keptCuts = 64
 
 // Head is the initialisation segment of all segments with the same format.
 type Head struct {
@@ -54,6 +75,11 @@ type Head struct {
 	Data  []byte
 	Video *Video
 	Audio *Audio
+}
+
+// Same reports whether the segments of both can follow each other in one file.
+func (h *Head) Same(o *Head) bool {
+	return h == o || h != nil && o != nil && h.Video.Same(o.Video) && h.Audio.Same(o.Audio)
 }
 
 // Codecs is the value for the main playlist.
@@ -69,6 +95,10 @@ func (h *Head) Codecs() string {
 type Live struct {
 	// Finished is called without a lock for every complete segment.
 	Finished func(*Segment)
+	// Main is the stream of which this one is another quality, or nil.
+	Main *Live
+	// Filler marks new segments, see Segment. Only for the writer.
+	Filler bool
 
 	mu      sync.Mutex
 	segs    []*Segment // complete ones
@@ -76,7 +106,8 @@ type Live struct {
 	head    *Head
 	next    uint64 // number of the next segment
 	heads   uint64
-	discs   uint64 // discontinuities that have left the playlist
+	gaps    uint64 // discontinuities so far
+	cuts    []cut
 	frag    uint32
 	changed chan struct{} // closed and replaced with every new part
 	version uint64
@@ -100,6 +131,7 @@ type Live struct {
 	nextSound         int64 // in samples
 	keyAt             int64
 	keyEvery          int64
+	joined            cut  // of the current segment, in another quality
 	broken            bool // the next segment does not continue the last one
 
 	pictures int
@@ -136,6 +168,13 @@ func (l *Live) Write(p *Packet, v *Video, a *Audio, now time.Time) error {
 		if !p.Video || !p.Key {
 			return nil
 		}
+		if l.Main != nil {
+			c, ok := l.Main.cutAt(p.PTS)
+			if !ok {
+				return nil
+			}
+			l.join(c)
+		}
 		l.begin(p, v, a, now)
 	}
 	if !p.Video {
@@ -152,6 +191,9 @@ func (l *Live) begin(p *Packet, v *Video, a *Audio, now time.Time) {
 		l.head = &Head{ID: l.heads, Data: Header(v, a), Video: v, Audio: a}
 	}
 	l.open, l.from, l.base, l.wall = true, p.DTS, l.end, now
+	if l.Main != nil {
+		l.base = p.DTS + l.joined.shift
+	}
 	l.video, l.audio = run{id: videoTrack}, run{id: audioTrack}
 	l.held, l.lastDur, l.partDur, l.nextSound, l.keyAt, l.keyEvery = nil, Clock/30, 0, -1, p.DTS, 0
 	if len(l.segs) == 0 {
@@ -163,10 +205,47 @@ func (l *Live) begin(p *Packet, v *Video, a *Audio, now time.Time) {
 // start opens the segment that begins with the key frame p.
 func (l *Live) start(p *Packet) {
 	at := p.DTS - l.from
-	l.cur = &Segment{Seq: l.next, Began: l.wall.Add(time.Duration(at) * time.Second / Clock), Disc: l.broken, Head: l.head, From: p.DTS}
-	l.next++
+	s := &Segment{Seq: l.next, Began: l.wall.Add(time.Duration(at) * time.Second / Clock), Disc: l.broken, Head: l.head, from: p.DTS, Filler: l.Filler}
+	if l.Main != nil {
+		s.Seq, s.Began, s.Disc, s.gap = l.joined.seq, l.joined.began, l.joined.disc, l.joined.gap
+	} else {
+		if s.Disc {
+			l.gaps++
+		}
+		s.gap = l.gaps
+		l.cuts = append(l.cuts, cut{s.Seq, p.PTS, l.base - l.from, s.Disc, s.gap, s.Began})
+		if len(l.cuts) > keptCuts {
+			l.cuts = append([]cut{}, l.cuts[1:]...)
+		}
+	}
+	l.cur = s
+	l.next = s.Seq + 1
 	l.broken = false
 	l.partFrom = at + l.base
+}
+
+// cutAt finds the segment that begins with the picture of the given time.
+func (l *Live) cutAt(pts int64) (cut, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for i := len(l.cuts) - 1; i >= 0; i-- {
+		if d := l.cuts[i].pts - pts; d > -cutSlack && d < cutSlack {
+			return l.cuts[i], true
+		}
+	}
+	return cut{}, false
+}
+
+// join prepares the next segment, which begins at a cut of the main stream.
+// Numbers in a playlist have no gaps, so older segments may have to go.
+func (l *Live) join(c cut) {
+	l.joined = c
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if n := len(l.segs); n > 0 && l.segs[n-1].Seq+1 != c.seq {
+		l.segs = nil
+		l.notify()
+	}
 }
 
 func (l *Live) sound(p *Packet) error {
@@ -220,14 +299,25 @@ func (l *Live) picture(p *Packet) error {
 		}
 		l.keyAt = p.DTS
 	}
-	switch began := l.cur.From - l.from + l.base; {
-	case p.Key && at-began >= segmentMin:
+	split := p.Key && p.DTS-l.cur.from >= segmentMin
+	var c cut
+	if l.Main != nil {
+		split = false
+		if p.Key {
+			c, split = l.Main.cutAt(p.PTS)
+		}
+	}
+	switch {
+	case split:
 		l.flush()
 		l.finish()
+		if l.Main != nil {
+			l.join(c)
+		}
 		l.mu.Lock()
 		l.start(p)
 		l.mu.Unlock()
-	case at-began > segmentMax || l.cur.Size > maxSegBytes:
+	case p.DTS-l.cur.from > segmentMax || l.cur.Size > maxSegBytes:
 		return ErrKeyframes
 	case len(l.video.samples) > 0 && l.partDur+l.lastDur > partTarget || len(l.video.samples) >= maxPartItems:
 		l.flush()
@@ -288,9 +378,6 @@ func (l *Live) finish() {
 	l.target = max(l.target, int(math.Round(float64(s.Dur)/Clock)))
 	l.segs = append(l.segs, s)
 	if l.first() > keptMore {
-		if l.segs[0].Disc {
-			l.discs++
-		}
 		l.segs = append([]*Segment{}, l.segs[1:]...) // the old list would keep the dropped one in memory
 	}
 	l.notify()
@@ -334,13 +421,26 @@ func (l *Live) Reset() {
 	l.Break()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	for _, s := range l.segs {
-		if s.Disc {
-			l.discs++
-		}
-	}
 	l.segs = nil
 	l.notify()
+}
+
+// Forget drops all segments. Unlike Reset it does not touch the running stream,
+// so that any goroutine may call it.
+func (l *Live) Forget() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.segs = nil
+	l.notify()
+}
+
+// Beside reports whether this quality can be played next to the main stream.
+func (l *Live) Beside(main *Live) bool {
+	m := main.Last()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := len(l.segs)
+	return m != nil && n >= besideMin && l.segs[n-1].Seq+besideLate >= m.Seq
 }
 
 // Status describes the running stream.
@@ -410,6 +510,23 @@ func (l *Live) Wait(done <-chan struct{}, seq uint64, part int) bool {
 	}
 }
 
+// WaitSegment blocks until there is a complete segment or done is closed.
+func (l *Live) WaitSegment(done <-chan struct{}) {
+	for {
+		l.mu.Lock()
+		n, ch := len(l.segs), l.changed
+		l.mu.Unlock()
+		if n > 0 {
+			return
+		}
+		select {
+		case <-ch:
+		case <-done:
+			return
+		}
+	}
+}
+
 // Playlist returns the media playlist, with parts for low latency if asked.
 // The addresses in it are relative.
 func (l *Live) Playlist(low bool) (string, bool) {
@@ -433,11 +550,9 @@ func seconds(t int64) string { return fmt.Sprintf("%.5f", float64(t)/Clock) }
 func (l *Live) render(low bool) string {
 	var b strings.Builder
 	first := l.first()
-	discs := l.discs
-	for _, s := range l.segs[:first] {
-		if s.Disc {
-			discs++
-		}
+	discs := l.segs[first].gap
+	if l.segs[first].Disc {
+		discs-- // it is counted when its tag is read
 	}
 	fmt.Fprintf(&b, "#EXTM3U\n#EXT-X-VERSION:9\n#EXT-X-TARGETDURATION:%d\n", l.target)
 	if low {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"rootstation.com/broadcast-server/internal/media"
+	"rootstation.com/broadcast-server/internal/transcode"
 )
 
 var version = "dev"
@@ -20,6 +21,10 @@ func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	if len(os.Args) > 1 && os.Args[1] == "version" {
 		fmt.Println(version)
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "transcode" { // a container of its own, for video stations
+		transcoder()
 		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == "health" {
@@ -56,4 +61,19 @@ func main() {
 		slog.Error("stopped", "err", err)
 		os.Exit(1)
 	}
+}
+
+// transcoder makes the smaller qualities of video stations.
+func transcoder() {
+	dir := os.Getenv("TRANSCODE_DIR")
+	if dir == "" {
+		dir = "/run/rootstation-transcode"
+	}
+	limit, _ := strconv.Atoi(os.Getenv("MAX_TRANSCODERS"))
+	if limit <= 0 {
+		limit = max(runtime.NumCPU()/4, 1)
+	}
+	slog.Info("transcoder started", "streams", limit)
+	slog.Error("stopped", "err", transcode.NewServer(limit).ListenAndServe(filepath.Join(dir, transcode.Socket)))
+	os.Exit(1)
 }

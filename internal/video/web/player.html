@@ -1,7 +1,7 @@
 {{define "player"}}<div id="video" class="off" tabindex="0" role="region" aria-label="{{.Station.Name}}" data-station="{{.Station.ID}}" data-low="{{.Low}}"{{with .Rec}} data-source="{{$.Source}}" data-seconds="{{.Seconds}}"{{end}}
   data-play="{{.T.Play}}" data-pause="{{.T.Pause}}" data-mute="{{.T.Mute}}" data-unmute="{{.T.Unmute}}" data-full="{{.T.Full}}" data-full-end="{{.T.FullEnd}}"
   data-off="{{.T.OffNow}}" data-off-hint="{{.T.OffHint}}" data-busy="{{.T.Full2}}" data-problem="{{.T.Problem}}" data-blocked="{{.T.Blocked}}" data-auto="{{.T.Auto}}" data-gone="{{.T.Gone}}" data-gone-hint="{{.T.GoneHint}}">
-  <video playsinline muted></video>
+  <video playsinline muted{{with .Poster}} poster="{{.}}"{{end}}></video>
   <div class="cover" id="notice">
     {{if .HasLogo}}<img src="/{{.Station.ID}}/logo" alt="">{{else}}<span class="letter" aria-hidden="true">{{.Initial}}</span>{{end}}
     <p id="message" role="status"></p><p id="hint"></p>

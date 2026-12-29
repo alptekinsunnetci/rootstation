@@ -37,6 +37,13 @@ shows why an encoder was refused or cut off.
 If a second encoder connects with the right key, it replaces the first one. When the encoder drops out, viewers
 see the last picture and go on by themselves when it is back within 30 seconds.
 
+## Backup video
+
+On the page **Connection** you can upload a video or a picture, for example with "We will be right back". Viewers see it in a
+loop when the encoder has been away for 3 seconds, and for at most 10 minutes; the settings of the station change that. It
+does not start when the encoder ends the broadcast properly. The server converts the file to 720p; videos may have up to
+10 minutes and 500 MB. It is not part of recordings.
+
 ## Viewers
 
 | Address | What |
@@ -45,7 +52,7 @@ see the last picture and go on by themselves when it is back within 30 seconds.
 | `https://stream.example.com/tv1/player` | Player for an `<iframe>`; the page of the station has the code |
 | `https://stream.example.com/tv1/live.m3u8` | HLS for apps and players such as VLC |
 
-The stream is not converted: everyone gets the picture that the encoder sends.
+Without more settings everyone gets the picture that the encoder sends. An administrator can switch on **more qualities**, see below.
 
 With **low latency** in the settings of the station, viewers are about 2 to 4 seconds behind, without it 4 to 10.
 In our test, with Chrome on the same network and a keyframe every 2 seconds, it was 1.7 and 3.7 seconds. Phones and
@@ -53,6 +60,24 @@ slow lines need more.
 
 The player starts without sound when the browser does not allow sound before a click. Add `?autoplay=0` to the
 address of the player if it should wait for a click.
+
+## More qualities
+
+In the settings of a station an administrator can add 1080p, 720p, 480p and 360p. The player then chooses what fits the
+line of the viewer, and viewers can choose themselves. Only qualities that are smaller than the incoming picture are made:
+
+| Quality | Bit rate up to 35 pictures per second | Above |
+|---|---|---|
+| 1080p | 4,500 kbps | 6,300 kbps |
+| 720p | 2,500 kbps | 3,500 kbps |
+| 480p | 1,200 kbps | 1,680 kbps |
+| 360p | 700 kbps | 980 kbps |
+
+Making them needs much processor time while the station is on air. In our test with a noisy test picture, one 1080p stream at 30
+pictures per second with 720p, 480p and 360p kept 2 to 3 processor cores busy. A server with 16 cores carried four of them; with five it
+fell behind. That is why the limit is one stream for every 4 cores. `MAX_TRANSCODERS` in `.env` changes it. When there is no place
+left or the server is too slow, viewers get the picture of the encoder only, and the page of the station says so.
+The radio streams always go first.
 
 ## Recordings
 

@@ -321,9 +321,9 @@ func TestPlaylistFFmpeg(t *testing.T) {
 	if !<-done {
 		t.Error("nobody was woken")
 	}
-	discs := l.discs
+	gaps := l.gaps
 	l.Reset()
-	if _, ok := l.Playlist(true); ok || l.discs != discs {
+	if _, ok := l.Playlist(true); ok || l.gaps != gaps {
 		t.Error("the stream is over")
 	}
 }
@@ -352,5 +352,56 @@ func TestNoKeyFrame(t *testing.T) {
 	l.Break()
 	if len(l.segs) != 3 || !l.segs[1].Disc || !l.segs[2].Disc {
 		t.Error(len(l.segs))
+	}
+}
+
+// Another quality has segments with the same numbers and times, also when it
+// comes later, begins in the middle or misses something.
+func TestFollowFFmpeg(t *testing.T) {
+	t.Parallel()
+	main, other := NewLive(), NewLive()
+	other.Main = main
+	flv := encode(t, 20, x264...)
+	for round := range 2 {
+		var a, b Tags
+		feed(t, main, flv, &a)
+		if round == 0 { // it starts too late for the first segments
+			b.started, b.last = true, 0
+		}
+		skip := flv
+		if round == 0 {
+			r := bytes.NewReader(flv)
+			ReadFLVHead(r)
+			skip = append([]byte{}, flv[:13]...)
+			for {
+				kind, ms, body, err := ReadTag(r, 8<<20)
+				if err != nil {
+					break
+				}
+				if ms > 3000 || len(body) < 100 && ms == 0 {
+					skip = AppendTag(skip, kind == 9, ms, body)
+				}
+			}
+		}
+		feed(t, other, skip, &b)
+		main.Break()
+		other.Break()
+	}
+	if len(other.segs) == 0 || other.segs[len(other.segs)-1].Seq != main.segs[len(main.segs)-1].Seq {
+		t.Fatal(len(other.segs), "segments")
+	}
+	for _, s := range other.segs {
+		m := main.Segment(s.Seq)
+		if m == nil {
+			continue
+		}
+		if m.Dur != s.Dur || m.Disc != s.Disc || m.gap != s.gap || !m.Began.Equal(s.Began) || m.Parts[0].Start(m.Head.Audio) != s.Parts[0].Start(s.Head.Audio) || len(m.Parts) != len(s.Parts) {
+			t.Errorf("%d: %d %d, %v %v, %d %d", s.Seq, m.Dur, s.Dur, m.Disc, s.Disc, m.gap, s.gap)
+		}
+	}
+	x, _ := main.Playlist(false)
+	y, _ := other.Playlist(false)
+	if strings.ReplaceAll(x, fmt.Sprint(main.head.ID), "") != strings.ReplaceAll(y, fmt.Sprint(other.head.ID), "") {
+		t.Error(x, y)
 	}
 }

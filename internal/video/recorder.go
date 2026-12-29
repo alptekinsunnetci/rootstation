@@ -91,10 +91,14 @@ func (r *recorder) take(s *av.Segment) {
 		r.end()
 		return
 	}
+	if s.Filler { // left out, as if it had not been there
+		r.start += s.Dur
+		return
+	}
 	share := int64(c.RecordGB) * 1e9
 	// Half of the share is the most for one file, because the oldest file is
 	// deleted when the share is used up.
-	if r.lost.Swap(false) || r.cur != nil && (s.Head != r.head || r.time > maxRecording || r.offset > share/2) {
+	if r.lost.Swap(false) || r.cur != nil && (!s.Head.Same(r.head) || r.time > maxRecording || r.offset > share/2) {
 		r.end()
 	}
 	code, err := r.write(s, share)
@@ -206,5 +210,7 @@ func (r *recorder) end() {
 	slog.Info("recording complete", "station", r.st.id, "recording", x.ID, "seconds", int(all.Seconds), "bytes", all.Bytes)
 	if all.Seconds < minRecording {
 		lib.remove(x.Station, x.ID)
+		return
 	}
+	go r.st.s.recordingPoster(all)
 }

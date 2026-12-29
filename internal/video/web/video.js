@@ -143,6 +143,7 @@
   function toggle() {
     wanted = video.paused;
     if (!wanted) { video.pause(); return show(); }
+    if (!started) video.muted = false; // after a click browsers allow sound
     if (!started && !hls && !video.src) return check();
     if (!source) toLive(); // live again, not where it was paused
     else if (video.ended) video.currentTime = 0;
@@ -174,7 +175,7 @@
   function jump(t) {
     at = Math.max(0, t);
     if (started) video.currentTime = Math.min(at, video.duration - 0.5);
-    else if (!wanted) { wanted = true; check(); }
+    else if (!wanted) { wanted = true; video.muted = false; check(); }
   }
   if (source) {
     seek.addEventListener('input', () => { dragging = true; position(Number(seek.value)); });

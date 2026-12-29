@@ -72,6 +72,9 @@ BUTT, Mixxx, Liquidsoap, AzuraCast ve rootStation için ayrıntılar: [docs/enco
 
 - **Radyo veya video:** İstasyon eklenirken seçilir. Video istasyonu OBS Studio gibi programlardan H.264 ve AAC yayını RTMP ile,
   HTTPS portundan şifreli (RTMPS) olarak alır; düşük gecikmeli HLS ile dağıtır.
+- **Her hatta uygun kalite:** Yayının daha küçük sürümleri üretilebilir; oynatıcı aralarında kendisi geçer.
+- **Kayıt ve yedek görüntü:** Her yayın kaydedilebilir, sonradan sayfada izlenir veya indirilir. Yayın programı koparsa
+  izleyiciler yedek görüntüyü görür.
 - **Ayrı servis:** Videoda ne olursa olsun radyo yayınları sürer.
 
 **İstasyonlar ve dinleyicileri için**

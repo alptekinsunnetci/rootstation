@@ -37,6 +37,10 @@ type stationStatus struct {
 	Sound     bool     `json:"sound"`
 	Problem   *problem `json:"problem,omitempty"`
 
+	Qualities      []int  `json:"qualities,omitempty"` // that can be watched now
+	QualityKbps    int    `json:"quality_kbps,omitempty"`
+	QualityProblem string `json:"quality_problem,omitempty"`
+
 	Recording     bool     `json:"recording"`
 	RecordProblem *problem `json:"record_problem,omitempty"`
 	Watching      int      `json:"recording_viewers"`
@@ -53,6 +57,12 @@ func (st *station) status() stationStatus {
 		v := l.Head.Video
 		o.Bitrate, o.Width, o.Height, o.FPS, o.KeyEvery, o.Codecs, o.Sound = l.Kbps, v.Width, v.Height, l.FPS, l.KeyEvery, l.Head.Codecs(), l.Head.Audio != nil
 	}
+	for _, q := range st.ladder.ready() {
+		o.Qualities = append(o.Qualities, q.height)
+	}
+	st.ladder.mu.Lock()
+	o.QualityKbps, o.QualityProblem = st.ladder.made, st.ladder.problem
+	st.ladder.mu.Unlock()
 	st.mu.Lock()
 	o.Problem, o.RecordProblem, o.Recording = st.problem, st.recProb, st.recording.Load()
 	st.mu.Unlock()

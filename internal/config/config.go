@@ -237,6 +237,11 @@ type Video struct {
 	Publish    bool `json:"publish,omitempty"`   // show new recordings on the page
 	KeepDays   int  `json:"keep_days,omitempty"` // 0: until the space is needed
 	RecordGB   int  `json:"record_gb,omitempty"` // space for all recordings of the station
+
+	Qualities []int `json:"qualities,omitempty"` // heights of smaller versions
+	// Backup is a prepared video that viewers see while the encoder is gone.
+	Backup        string `json:"backup,omitempty"`
+	BackupMinutes int    `json:"backup_minutes,omitempty"` // for so long at most
 }
 
 // MaxVideoKbps is the largest bit rate that a video station can be allowed.

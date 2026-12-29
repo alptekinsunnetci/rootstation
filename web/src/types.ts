@@ -25,6 +25,9 @@ export interface Live {
   codecs?: string
   sound?: boolean
   problem?: { at: string; code: string }
+  qualities?: number[]
+  quality_kbps?: number
+  quality_problem?: string
   recording?: boolean
   record_problem?: { at: string; code: string }
   recording_viewers?: number
@@ -93,7 +96,7 @@ export interface Station {
   mounts: Mount[]
   /** The state and settings of a video station. */
   live?: Live | null
-  video?: { low_latency?: boolean; record?: boolean; publish?: boolean; keep_days?: number; record_gb?: number }
+  video?: { low_latency?: boolean; record?: boolean; publish?: boolean; keep_days?: number; record_gb?: number; qualities?: number[]; backup_minutes?: number }
   backup_file: {
     name: string
     size: number

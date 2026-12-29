@@ -34,7 +34,7 @@ func main() {
 
 func run() error {
 	cfg := video.Config{
-		ServerID: env("SERVER_ID", "srv1"), DataDir: env("DATA_DIR", "/var/lib/rootstation-video"), RecordDir: env("RECORD_DIR", "/var/lib/rootstation-recordings"), RunDir: env("RUN_DIR", "/run/rootstation-video"),
+		ServerID: env("SERVER_ID", "srv1"), DataDir: env("DATA_DIR", "/var/lib/rootstation-video"), RecordDir: env("RECORD_DIR", "/var/lib/rootstation-recordings"), TranscodeDir: env("TRANSCODE_DIR", "/run/rootstation-transcode"), RunDir: env("RUN_DIR", "/run/rootstation-video"),
 		FilesDir: env("FILES_DIR", "/var/lib/rootstation-media/fallback"), GeoDir: env("GEO_DIR", "/var/lib/rootstation-media/geo"), SourceURL: os.Getenv("SOURCE_CODE_URL"),
 	}
 	if len(os.Args) > 1 {

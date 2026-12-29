@@ -12,10 +12,11 @@ const emit = defineEmits<{ changed: [] }>()
 const router = useRouter()
 const base = `/stations/${props.s.id}`
 const { name, description, genre, url, metadata_charset, hls_enabled, player_accent, player_background, player_mount } = props.s
-const f = reactive({ name, description, genre, url, metadata_charset, hls_enabled, player_accent, player_background, player_mount, video: props.s.video && { low_latency: !!props.s.video.low_latency } })
+const f = reactive({ name, description, genre, url, metadata_charset, hls_enabled, player_accent, player_background, player_mount, video: props.s.video && { low_latency: !!props.s.video.low_latency, backup_minutes: props.s.video.backup_minutes || 10 } })
 const video = isVideo(props.s)
 const extra = [48, 64, 96, 128, 192] // the media service knows these
-const a = reactive({ disabled: props.s.disabled, renditions: [...props.s.renditions], quotas: { ...props.s.quotas }, record_gb: props.s.video?.record_gb })
+const a = reactive({ disabled: props.s.disabled, renditions: [...props.s.renditions], quotas: { ...props.s.quotas }, record_gb: props.s.video?.record_gb, qualities: props.s.video && [...(props.s.video.qualities ?? [])] })
+const heights = [1080, 720, 480, 360] // the transcoder knows these
 const { busy, error, run } = useAction()
 const { busy: aBusy, error: aError, run: aRun } = useAction()
 const { busy: lBusy, error: lError, run: lRun } = useAction()
@@ -46,6 +47,7 @@ async function remove() {
       <label v-if="f.video" class="check switch"
         ><input v-model="f.video.low_latency" type="checkbox" /><span>{{ t('Low latency') }}<br /><small>{{ t('Viewers are about 2 to 4 seconds behind, without it 4 to 10. Turn it off if the encoder or the viewers have a poor line.') }}</small></span></label
       >
+      <label v-if="f.video" class="field">{{ t('Longest time for the backup video, in minutes') }}<input v-model.number="f.video.backup_minutes" type="number" min="1" max="1440" required /></label>
       <label v-if="!video" class="field"
         >{{ t('Character set of song titles') }}
         <select v-model="f.metadata_charset">
@@ -90,6 +92,13 @@ async function remove() {
         <label class="field">{{ video ? t('Highest bit rate in kbps (0 = 50,000)') : t('Highest bit rate in kbps (0 = no limit)') }}<input v-model.number="a.quotas.max_bitrate_kbps" type="number" min="0" required /></label>
         <label v-if="video" class="field">{{ t('Space for recordings in GB (0 = none)') }}<input v-model.number="a.record_gb" type="number" min="0" max="100000" required /></label>
         <label v-if="!video" class="field">{{ t('Number of mounts') }}<input v-model.number="a.quotas.max_mounts" type="number" min="1" required /></label>
+        <fieldset v-if="a.qualities" class="field">
+          <legend>{{ t('Smaller qualities') }}</legend>
+          <div class="row">
+            <label v-for="h in heights" :key="h" class="check"><input v-model="a.qualities" type="checkbox" :value="h" />{{ h }}p</label>
+          </div>
+          <small>{{ t('Players choose by connection speed. Only those below the picture of the encoder are made. This takes much processor time for as long as the station is on air.') }}</small>
+        </fieldset>
         <fieldset v-if="!video" class="field">
           <legend>{{ t('Extra HLS qualities') }}</legend>
           <div class="row">

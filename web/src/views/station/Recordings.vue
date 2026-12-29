@@ -164,6 +164,16 @@ li:first-child {
   flex-wrap: nowrap;
   gap: 2px;
 }
+.tools a {
+  border-color: transparent;
+  background: none;
+  padding: 0;
+  width: 32px;
+  justify-content: center;
+}
+.tools a:hover {
+  background: var(--hover);
+}
 iframe {
   border: 0;
   width: min(72vw, 860px);

@@ -39,17 +39,19 @@ const Mount = "video"
 
 // Config comes from the environment, see cmd/video.
 type Config struct {
-	ServerID  string
-	DataDir   string // events, the last configuration
-	RunDir    string // unix sockets
-	FilesDir  string // logos, written by the panel
-	GeoDir    string
-	RecordDir string // recordings; empty: a folder in DataDir
-	SourceURL string
+	ServerID     string
+	DataDir      string // events, the last configuration
+	RunDir       string // unix sockets
+	FilesDir     string // logos, written by the panel
+	GeoDir       string
+	RecordDir    string // recordings; empty: a folder in DataDir
+	TranscodeDir string // socket of the transcoder; empty: no smaller qualities and pictures
+	SourceURL    string
 
 	SourceTimeout time.Duration // an encoder that is silent for so long is gone
 	Hold          time.Duration // how long viewers wait for an encoder to come back
 	Idle          time.Duration // viewers without a request are gone
+	Retry         time.Duration // how long the transcoder is left alone after a failure
 }
 
 // Service is the running video service.
@@ -95,6 +97,7 @@ func New(cfg Config) (*Service, error) {
 	def(&cfg.SourceTimeout, 10*time.Second)
 	def(&cfg.Hold, 30*time.Second)
 	def(&cfg.Idle, 20*time.Second)
+	def(&cfg.Retry, 30*time.Second)
 	if cfg.RecordDir == "" {
 		cfg.RecordDir = filepath.Join(cfg.DataDir, "recordings")
 	}

@@ -9,8 +9,8 @@
 <meta property="og:title" content="{{.Title}}">
 {{with .Station.Description}}<meta property="og:description" content="{{.}}">{{end}}
 {{if not .Rec}}<meta property="og:url" content="{{.Base}}/{{.Station.ID}}">{{end}}
-{{if .HasLogo}}<meta property="og:image" content="{{.Base}}/{{.Station.ID}}/logo">
-<link rel="icon" href="/{{.Station.ID}}/logo">{{else}}<link rel="icon" href="/player-assets/icon.svg" type="image/svg+xml">{{end}}
+{{if .Poster}}<meta property="og:image" content="{{.Base}}{{.Poster}}">{{else if .HasLogo}}<meta property="og:image" content="{{.Base}}/{{.Station.ID}}/logo">{{end}}
+{{if .HasLogo}}<link rel="icon" href="/{{.Station.ID}}/logo">{{else}}<link rel="icon" href="/player-assets/icon.svg" type="image/svg+xml">{{end}}
 {{if .Rec}}<meta name="robots" content="noindex">{{else}}<link rel="canonical" href="{{.Base}}/{{.Station.ID}}">{{end}}
 <link rel="stylesheet" href="/player-assets/page.css">
 <link rel="stylesheet" href="/video-assets/video.css">
@@ -32,7 +32,7 @@
   {{if .Recordings}}<section class="card records">
     <h2>{{.T.Recordings}}</h2>
     <ul>{{range .Recordings}}
-      <li{{if and $.Rec (eq .ID $.Rec.ID)}} class="now"{{end}}><a href="{{.Page}}"{{if and $.Rec (eq .ID $.Rec.ID)}} aria-current="page"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span class="what"><b>{{or .Title $.T.Untitled}}</b><time datetime="{{.Began.Format "2006-01-02T15:04:05Z"}}">{{.Began.Format "2006-01-02 15:04"}}</time></span><span class="long">{{.Length}}</span></a></li>{{end}}
+      <li{{if and $.Rec (eq .ID $.Rec.ID)}} class="now"{{end}}><a href="{{.Page}}"{{if and $.Rec (eq .ID $.Rec.ID)}} aria-current="page"{{end}}><span class="thumb">{{with .Poster}}<img src="{{.}}" alt="" loading="lazy">{{end}}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></span><span class="what"><b>{{or .Title $.T.Untitled}}</b><time datetime="{{.Began.Format "2006-01-02T15:04:05Z"}}">{{.Began.Format "2006-01-02 15:04"}}</time></span><span class="long">{{.Length}}</span></a></li>{{end}}
     </ul>
   </section>{{end}}
   {{if .Station.Page.Enabled}}<div class="more{{if .LongAbout}} long{{end}}">

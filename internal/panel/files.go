@@ -19,15 +19,17 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"rootstation.com/broadcast-server/internal/config"
 	"rootstation.com/broadcast-server/internal/media"
 )
 
 type pgconnTag = pgconn.CommandTag
 
 const (
-	maxBackupFile = 200 << 20
-	maxLogo       = 1 << 20
-	uploadTime    = 30 * time.Minute
+	maxBackupFile  = 200 << 20
+	maxBackupVideo = 500 << 20
+	maxLogo        = 1 << 20
+	uploadTime     = 30 * time.Minute
 )
 
 // store writes the request body to dir under a random name. Everyone can
@@ -83,19 +85,21 @@ func cleanFileName(s string) string {
 }
 
 func (c *call) backupUpload() error {
-	if _, err := c.station(c.S.db); err != nil {
+	st, err := c.station(c.S.db)
+	if err != nil {
 		return err // before accepting a large body
 	}
-	path, size, _, err := c.store(filepath.Join(c.S.cfg.MediaDir, "uploads"), "", maxBackupFile)
+	limit := int64(maxBackupFile)
+	if st.Kind == config.KindVideo {
+		limit = maxBackupVideo
+	}
+	path, size, _, err := c.store(filepath.Join(c.S.cfg.MediaDir, "uploads"), "", limit)
 	if err != nil {
 		return err
 	}
 	name := cleanFileName(c.R.URL.Query().Get("name"))
 	old := ""
 	err = c.change("backup_file_uploaded", func(tx pgx.Tx, s *station) (any, error) {
-		if err := s.radio(); err != nil {
-			return nil, err
-		}
 		var err error
 		if old, err = c.dropBackup(tx, s.ID); err != nil {
 			return nil, err
@@ -212,8 +216,12 @@ func (s *Server) convertMissing(ctx context.Context) error {
 		if err := s.dropVariants(ctx, st); err != nil {
 			return err
 		}
-		for i := range st.Mounts {
-			m := &st.Mounts[i]
+		mounts := st.Mounts
+		if st.Kind == config.KindVideo { // it has none, but needs one version of the file
+			mounts = []stationMount{{UseFile: st.backupVideo() == nil, codec: media.CodecVideo}}
+		}
+		for i := range mounts {
+			m := &mounts[i]
 			if st.Backup == nil || !m.UseFile || st.variant(m) != nil || !s.mayConvert(st.ID, st.Backup.path) {
 				continue
 			}
@@ -253,6 +261,7 @@ func (s *Server) dropVariants(ctx context.Context, st *station) error {
 		return nil
 	}
 	inUse := map[*backupVariant]bool{}
+	inUse[st.backupVideo()] = true
 	for i := range st.Mounts {
 		inUse[st.variant(&st.Mounts[i])] = true
 	}

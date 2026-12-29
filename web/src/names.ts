@@ -45,6 +45,7 @@ export function videoProblem(code: string, limit: number): string {
     damaged: t('The data of the encoder were damaged.'),
     timeout: t('The encoder stopped sending. Check its line to the internet.'),
     no_pictures: t('The encoder sent no pictures.'),
+    backup: t('The backup video cannot be played. Upload it again.'),
   }
   return texts[code] ?? code
 }
@@ -59,3 +60,9 @@ export function recordProblem(code: string): string {
   }
   return texts[code] ?? code
 }
+
+/** qualityProblem explains why the smaller qualities are missing. */
+export const qualityProblem = (code: string): string =>
+  code === 'slow'
+    ? t('The server is too busy to make the smaller qualities. It tries again in a minute; the main quality is not affected.')
+    : t('The smaller qualities cannot be made now. The server tries again; the main quality is not affected.')

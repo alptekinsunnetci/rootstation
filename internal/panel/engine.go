@@ -56,6 +56,10 @@ type engineMount struct {
 	Sound     bool          `json:"sound,omitempty"`
 	Problem   *videoProblem `json:"problem,omitempty"`
 
+	Qualities      []int  `json:"qualities,omitempty"`
+	QualityKbps    int    `json:"quality_kbps,omitempty"`
+	QualityProblem string `json:"quality_problem,omitempty"`
+
 	Recording     bool          `json:"recording,omitempty"`
 	RecordProblem *videoProblem `json:"record_problem,omitempty"`
 	Watching      int           `json:"recording_viewers,omitempty"`

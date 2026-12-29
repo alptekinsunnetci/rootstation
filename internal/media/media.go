@@ -108,6 +108,9 @@ func encoderArgs(codec string, rate, channels, kbps int) ([]string, error) {
 
 // Convert writes the target atomically.
 func (s *Service) Convert(ctx context.Context, j Job) (Result, error) {
+	if j.Codec == CodecVideo {
+		return s.convertVideo(ctx, j)
+	}
 	enc, err := encoderArgs(j.Codec, j.SampleRate, j.Channels, j.Bitrate)
 	if err != nil {
 		return Result{Error: err.Error()}, nil
@@ -144,8 +147,13 @@ func (s *Service) Convert(ctx context.Context, j Job) (Result, error) {
 		slog.Warn("ffmpeg refused a file", "output", errOut.String())
 		return Result{Error: "the file contains no audio that can be decoded"}, nil
 	}
+	return finish(out, tmp, dst)
+}
+
+// finish takes over a file that ffmpeg has written.
+func finish(progress []byte, tmp, dst string) (Result, error) {
 	var us int64
-	for line := range strings.Lines(string(out)) {
+	for line := range strings.Lines(string(progress)) {
 		if v, ok := strings.CutPrefix(line, "out_time_us="); ok {
 			if n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil {
 				us = n

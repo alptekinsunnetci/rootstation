@@ -65,13 +65,13 @@ api PUT /stations/radio1/admin '{"disabled":true,"renditions":[],"quotas":{"max_
 | `GET /stations` | owner | The same list without the engine |
 | `POST /stations` | admin | `id`, `kind` (`radio` or `video`; without it `radio`), `name`, `owners` (user ids), `quotas`. Makes the mount and the `source_password`, or the `stream_key` of a [video station](video.md). |
 | `GET /stations/{id}` | owner | Settings, mounts, live state (`mounts[].live`, or `live` of a video station) and address for encoders |
-| `PUT /stations/{id}` | owner | `name`, `description`, `genre`, `url`, `metadata_charset`, `hls_enabled`, `player_accent`, `player_background`, `player_mount`, `video` (only video stations: `low_latency`) |
-| `PUT /stations/{id}/admin` | admin | `disabled`, `renditions` (extra HLS bit rates: up to three of 48, 64, 96, 128, 192), `quotas` |
+| `PUT /stations/{id}` | owner | `name`, `description`, `genre`, `url`, `metadata_charset`, `hls_enabled`, `player_accent`, `player_background`, `player_mount`, `video` (only video stations: `low_latency`, `backup_minutes`) |
+| `PUT /stations/{id}/admin` | admin | `disabled`, `renditions` (extra HLS bit rates: up to three of 48, 64, 96, 128, 192), `quotas`; of video stations `qualities` (heights: 1080, 720, 480, 360) and `record_gb` |
 | `PUT /stations/{id}/page` | owner | The public page: `enabled`, `about` (plain text), `links` (up to 12 with `label` and `url`), `no_covers` (do not look up covers of the songs) |
 | `DELETE /stations/{id}` | admin | The id cannot be used again, so that a new station does not inherit old statistics |
 | `POST /stations/{id}/password` | owner | New source password or stream key; the old one stops working at once |
 | `GET /stations/{id}/profile?mount=live` | owner | [Connection profile](encoders.md#connection-profile) |
-| `PUT /stations/{id}/backup-file?name=x.mp3` | owner | The file as the body, up to 200 MB |
+| `PUT /stations/{id}/backup-file?name=x.mp3` | owner | The file as the body, up to 200 MB; for a video station a video or a picture, up to 500 MB |
 | `DELETE /stations/{id}/backup-file` | owner | |
 | `PUT`, `DELETE /stations/{id}/logo` | owner | The picture as the body |
 
