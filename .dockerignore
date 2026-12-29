@@ -1,0 +1,11 @@
+.git
+bin
+web/dist
+docs
+data
+secrets
+**/node_modules
+.env*
+scripts
+backups
+restore.*

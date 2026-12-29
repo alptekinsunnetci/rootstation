@@ -1,0 +1,11 @@
+{
+  "edge": true,
+  "listen": [":8000"],
+  "cluster_listen": [":8444"],
+  "internal_listen": "127.0.0.1:8010",
+  "data_dir": "/var/lib/rootstation",
+  "tls": {
+    "listen": [":443"],
+    "http_listen": [":80"]
+  }
+}

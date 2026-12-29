@@ -1,0 +1,145 @@
+rootStation Community License
+Version 1.0, 29 December 2026
+
+Copyright (c) 2026 rootStation, https://rootstation.com
+
+In short (this summary is not part of the terms):
+  - You may use the unmodified software free of charge, also commercially.
+  - You may modify it for purposes that are not commercial.
+  - You may not use, offer or sell a modified version for a commercial purpose
+    without written permission.
+
+
+1. Definitions
+
+"Software" means rootStation Broadcast Server: the source code, programs,
+container images, documentation and other files to which this license is
+attached.
+
+"Licensor" means the holder of the copyright in the Software.
+
+"You" means the person or organization that uses the rights granted here,
+together with every organization that it controls, that controls it, or that is
+under common control with it.
+
+"Modified Version" means any work that is based on the Software and differs
+from what the Licensor has published, for example through changed, added or
+removed code, or through copying parts of the Software into another work.
+
+The following do not create a Modified Version:
+  a) building the published source code without changing it;
+  b) using settings, environment variables, the web panel, the API, and the
+     texts, logos, colours, pages and audio files that the Software lets its
+     operators enter;
+  c) changing deployment files such as the Compose files, the settings of the
+     databases, or a reverse proxy in front of the Software;
+  d) running separate programs that communicate with the Software only through
+     its interfaces.
+
+"Commercial Purpose" means any use that is intended for, or directed toward,
+commercial advantage or payment. It includes, for example:
+  a) use in the operation of a business;
+  b) use for a radio station or other service that earns money through
+     advertising, sponsoring, subscriptions or sales;
+  c) hosting, support or other services for others in return for payment;
+  d) selling, renting or licensing, alone or as part of another product.
+
+Personal use, hobby projects without income, study, teaching, research and
+testing without an expected commercial application are not a Commercial Purpose.
+
+
+2. Use of the unmodified Software
+
+The Licensor grants You a worldwide, royalty-free, non-exclusive license to run,
+copy and distribute the unmodified Software for any purpose, including a
+Commercial Purpose, under the terms of this license. You may, for example, run
+a commercial radio station with it or host stations for paying customers.
+
+
+3. Modification for purposes that are not commercial
+
+The Licensor grants You a worldwide, royalty-free, non-exclusive license to
+modify the Software, and to run, copy and distribute Modified Versions, only
+for purposes that are not a Commercial Purpose, under the terms of this
+license.
+
+
+4. What is not permitted
+
+Without prior written permission of the Licensor You may not:
+  a) run or otherwise use a Modified Version for a Commercial Purpose;
+  b) sell, rent, license or offer a Modified Version for a Commercial Purpose,
+     or give others access to it as part of a service for a Commercial Purpose;
+  c) let others do on Your behalf what this section does not permit You.
+
+A Modified Version stays a Modified Version if somebody else has made it.
+
+
+5. Conditions of distribution
+
+If You distribute the Software or a Modified Version, You must:
+  a) pass on this license with it and keep all copyright and license notices;
+  b) offer it only under the terms of this license;
+  c) in the case of a Modified Version, state clearly that You have changed it,
+     and when.
+
+
+6. Names and logos
+
+This license gives no right to the names, logos and trademarks of the Licensor,
+except to say truthfully where the Software comes from and to keep the marks
+that the unmodified Software shows. A distributed Modified Version must not
+give the impression that it comes from the Licensor or is approved by the
+Licensor.
+
+
+7. Software of others
+
+Components of others that are part of the Software or are delivered with it
+stay under their own licenses. Their texts are in the file
+/THIRD_PARTY_LICENSES in every container image. This license does not restrict
+the rights that those licenses give You in these components.
+
+
+8. Contributions
+
+If You send a change to the Licensor for inclusion in the Software, You grant
+the Licensor a perpetual, worldwide, royalty-free, non-exclusive, irrevocable
+license to use, change, distribute and sublicense it as part of the Software,
+under this license and under other terms. You confirm that You have the right
+to do so.
+
+
+9. Patents
+
+The licenses in sections 2 and 3 include the patent claims of the Licensor that
+are necessarily infringed by the use of the Software that they permit. They end
+if You claim in court that the Software infringes a patent.
+
+
+10. End of the license
+
+If You violate this license, Your rights under it end. They are restored if You
+stop the violation and repair its effects within 30 days after You have learned
+of it, unless You have violated the license before. The rights of those who
+have received the Software from You are not affected as long as they follow the
+license.
+
+
+11. No warranty and no liability
+
+As far as the law permits, the Software is provided "as is", without warranty
+of any kind, express or implied, including warranties of merchantability,
+fitness for a particular purpose and non-infringement. As far as the law
+permits, the Licensor is not liable for any damages that arise from this
+license or from the use of the Software.
+
+
+12. Other terms
+
+Rights that this license does not grant expressly are reserved. If a provision
+is invalid, the others stay in force. The English text of this license is
+decisive; translations are for information only.
+
+
+For a commercial license for a Modified Version, write to destek@rootstation.com.

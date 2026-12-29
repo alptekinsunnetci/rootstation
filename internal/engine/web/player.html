@@ -1,0 +1,22 @@
+<!doctype html>
+<html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{.Station.Name}}</title>
+<link rel="stylesheet" href="/player-assets/player.css">
+<style>:root{--accent:{{.Accent}};--bg:{{.Background}};--fg:{{if .Light}}#14161a{{else}}#f3f4f6{{end}};--on-accent:{{if .AccentLight}}#14161a{{else}}#fff{{end}}}</style>
+<body>
+<main id="player" data-station="{{.Station.ID}}" data-stream="{{.Stream}}" data-type="{{.Type}}" data-hls="{{.HLS}}"{{if .Servers}} data-servers="many"{{end}}>
+  {{if .HasLogo}}<img src="/{{.Station.ID}}/logo" alt="" width="64" height="64">{{end}}
+  <button id="toggle" type="button" aria-label="Play" aria-pressed="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path class="play" d="M8 5v14l11-7z"/><path class="stop" d="M7 7h10v10H7z"/></svg>
+  </button>
+  <div class="text">
+    <h1>{{.Station.Name}}</h1>
+    <p id="title" aria-live="polite">&nbsp;</p>
+  </div>
+  <div class="volume"><input id="volume" type="range" min="0" max="100" value="80" aria-label="Volume"></div>
+</main>
+<script src="/player-assets/player.js"></script>
+</body>
+</html>

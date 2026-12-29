@@ -1,0 +1,28 @@
+# An additional server that passes streams on to listeners. It needs no
+# database and no panel. Run ./install.sh edge first; it writes .env.
+name: rootstation-edge
+
+services:
+  engine:
+    image: ${IMAGE_PREFIX:-localhost/rootstation-}engine:${VERSION:-local}
+    build: { context: ., target: engine, args: { VERSION: "${VERSION:-local}" } }
+    restart: unless-stopped
+    network_mode: host
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    ulimits: { nofile: { soft: 200000, hard: 200000 } }
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+    environment:
+      SERVER_ID: ${SERVER_ID:?run ./install.sh edge first}
+      CLUSTER_ADDRESS: ${CLUSTER_ADDRESS:?run ./install.sh edge first}
+      SOURCE_CODE_URL: ${SOURCE_CODE_URL:-https://github.com/alptekinsunnetci/rootstation}
+    volumes:
+      - ./deploy/edge.json:/etc/rootstation/engine.json:ro
+      - engine-data:/var/lib/rootstation
+
+volumes:
+  engine-data:

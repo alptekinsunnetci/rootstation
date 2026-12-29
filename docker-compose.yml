@@ -1,0 +1,171 @@
+# rootStation Broadcast Server. Run ./install.sh first; it writes .env and secrets/.
+name: rootstation
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+x-locked: &locked
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:mode=1777"]
+
+services:
+  # Uses the network of the host: listeners' real addresses are visible and
+  # thousands of connections skip Docker's address translation.
+  engine:
+    <<: *common
+    image: ${IMAGE_PREFIX:-localhost/rootstation-}engine:${VERSION:-local}
+    build: { context: ., target: engine, args: { VERSION: "${VERSION:-local}" } }
+    network_mode: host
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    ulimits: { nofile: { soft: 200000, hard: 200000 } }
+    stop_grace_period: 15s
+    environment:
+      SERVER_ID: ${SERVER_ID:-srv1}
+      SERVER_HOSTNAME: ${STREAM_DOMAIN:-}
+      SOURCE_CODE_URL: ${SOURCE_CODE_URL:-https://github.com/alptekinsunnetci/rootstation}
+    volumes:
+      - ./deploy/engine.json:/etc/rootstation/engine.json:ro
+      - engine-data:/var/lib/rootstation
+      - engine-run:/run/rootstation
+      - encoder-run:/run/rootstation-media
+      - media:/var/lib/rootstation-media:ro
+
+  panel:
+    <<: [*common, *locked]
+    image: ${IMAGE_PREFIX:-localhost/rootstation-}panel:${VERSION:-local}
+    build: { context: ., target: panel, args: { VERSION: "${VERSION:-local}" } }
+    # Reached from outside through the engine, by HTTPS on the panel domain.
+    ports: ["${PANEL_BIND:-127.0.0.1:8080}:8080"]
+    networks: [internal, outside]
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgres://rootstation:${POSTGRES_PASSWORD:?run ./install.sh first}@postgres/rootstation
+      CLICKHOUSE_URL: http://rootstation:${CLICKHOUSE_PASSWORD:?run ./install.sh first}@clickhouse:8123/rootstation
+      ENGINE_SOCKET: /run/rootstation/engine.sock
+      MEDIA_URL: http://media:8090
+      PANEL_BIND: ${PANEL_BIND:-127.0.0.1:8080} # decides whether X-Forwarded-For is trusted
+      ARCHIVE_URL: ${ARCHIVE_URL:-}
+      ARCHIVE_TOKEN: ${ARCHIVE_TOKEN:-}
+      SERVER_ID: ${SERVER_ID:-srv1}
+      SETUP_CODE: ${SETUP_CODE:-}
+      STREAM_DOMAIN: ${STREAM_DOMAIN:-}
+      PANEL_DOMAIN: ${PANEL_DOMAIN:-}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+      SOURCE_CODE_URL: ${SOURCE_CODE_URL:-https://github.com/alptekinsunnetci/rootstation}
+    volumes:
+      - panel-data:/var/lib/rootstation-panel
+      - engine-run:/run/rootstation
+      - media:/var/lib/rootstation-media
+      - ${BACKUP_DIR:-backups}:/backups:ro
+
+  media:
+    <<: [*common, *locked]
+    image: ${IMAGE_PREFIX:-localhost/rootstation-}media:${VERSION:-local}
+    build: { context: ., target: media, args: { VERSION: "${VERSION:-local}" } }
+    networks: [internal]
+    cpu_shares: 256 # encoding gives way to the engine
+    oom_score_adj: 1000 # and is the first to go when memory runs out
+    environment:
+      MAX_ENCODERS: ${MAX_ENCODERS:-} # empty: 8 per processor core
+    volumes:
+      - media:/var/lib/rootstation-media
+      - encoder-run:/run/rootstation-media # the engine connects here for extra HLS qualities
+
+  postgres:
+    <<: *common
+    image: postgres:18-alpine
+    networks: [internal]
+    environment:
+      POSTGRES_USER: rootstation
+      POSTGRES_DB: rootstation
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run ./install.sh first}
+    volumes: ["postgres:/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "rootstation"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  clickhouse:
+    <<: *common
+    image: clickhouse/clickhouse-server:${CLICKHOUSE_VERSION:-26.12}
+    networks: [internal]
+    ulimits: { nofile: { soft: 262144, hard: 262144 } }
+    environment:
+      CLICKHOUSE_USER: rootstation
+      CLICKHOUSE_DB: rootstation
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?run ./install.sh first}
+    volumes:
+      - clickhouse:/var/lib/clickhouse
+      - ./deploy/clickhouse.xml:/etc/clickhouse-server/config.d/rootstation.xml:ro
+
+  # Makes the backups that are planned in the panel. It can read everything and
+  # change nothing but the backups; nobody can connect to it.
+  backup:
+    <<: [*common, *locked]
+    image: ${IMAGE_PREFIX:-localhost/rootstation-}backup:${VERSION:-local}
+    build: { context: ., target: backup, args: { VERSION: "${VERSION:-local}" } }
+    networks: [internal, outside] # outside: a storage at another provider
+    cpu_shares: 256
+    oom_score_adj: 1000
+    depends_on:
+      postgres: { condition: service_healthy }
+    env_file: [{ path: .env, required: false }] # a copy of it is in each backup
+    environment:
+      DATABASE_URL: postgres://rootstation:${POSTGRES_PASSWORD:?run ./install.sh first}@postgres/rootstation
+      CLICKHOUSE_URL: http://rootstation:${CLICKHOUSE_PASSWORD:?run ./install.sh first}@clickhouse:8123/rootstation
+    volumes:
+      - ./deploy/engine.json:/etc/rootstation/engine.json:ro
+      - ./deploy/tsa-ca.pem:/etc/rootstation/tsa-ca.pem:ro
+      - engine-data:/var/lib/rootstation:ro
+      - panel-data:/var/lib/rootstation-panel:ro
+      - media:/var/lib/rootstation-media:ro
+      - archive:/var/lib/rootstation-archive:ro
+      - backup-key:/var/lib/rootstation-backup
+      - ${BACKUP_DIR:-backups}:/backups
+
+  # Traffic records for hosting providers in Turkey (law no. 5651).
+  archive5651:
+    <<: [*common, *locked]
+    profiles: [law5651]
+    image: ${IMAGE_PREFIX:-localhost/rootstation-}archive5651:${VERSION:-local}
+    build: { context: ., target: archive5651, args: { VERSION: "${VERSION:-local}" } }
+    networks: [internal, outside]
+    environment:
+      ARCHIVE_TOKEN: ${ARCHIVE_TOKEN:-}
+      ARCHIVE_DIR: /var/lib/rootstation-archive
+      ARCHIVE_TIMEZONE: ${ARCHIVE_TIMEZONE:-Europe/Istanbul}
+      NTP_SERVER: ${NTP_SERVER:-pool.ntp.org}
+      TSA_CA_FILE: /etc/rootstation/tsa-ca.pem
+    secrets: [archive_key]
+    volumes:
+      - ./deploy/tsa-ca.pem:/etc/rootstation/tsa-ca.pem:ro
+      - archive:/var/lib/rootstation-archive
+      - engine-run:/run/rootstation
+
+networks:
+  internal: { internal: true }
+  outside: {}
+
+volumes:
+  engine-data:
+  engine-run:
+  encoder-run:
+  panel-data:
+  media:
+  postgres:
+  clickhouse:
+  archive:
+  backups:
+  backup-key:
+
+secrets:
+  archive_key: { file: ./secrets/archive_key }

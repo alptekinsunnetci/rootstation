@@ -1,0 +1,15 @@
+{
+  "listen": [":8000"],
+  "cluster_listen": [":8444"],
+  "internal_listen": "127.0.0.1:8010",
+  "internal_socket": "/run/rootstation/engine.sock",
+  "data_dir": "/var/lib/rootstation",
+  "fallback_dir": "/var/lib/rootstation-media/fallback",
+  "encoder_socket": "/run/rootstation-media/encoder.sock",
+  "geo_dir": "/var/lib/rootstation-media/geo",
+  "panel_upstream": "127.0.0.1:8080",
+  "tls": {
+    "listen": [":443"],
+    "http_listen": [":80"]
+  }
+}

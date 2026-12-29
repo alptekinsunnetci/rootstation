@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="{{.T.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{.T.Stations}}</title>
+<link rel="canonical" href="{{.Base}}/stations">
+<link rel="icon" href="/player-assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/player-assets/page.css">
+</head>
+<body>
+<main>
+  <h1 class="top">{{.T.Stations}}</h1>
+  <ul class="stations">
+    {{range .List}}<li><a class="card" href="/{{.ID}}" style="--accent:{{.Accent}}">
+      <div class="cover">{{if .HasLogo}}<img src="/{{.ID}}/logo" alt="" width="88" height="88" loading="lazy">{{else}}<span aria-hidden="true">{{.Initial}}</span>{{end}}</div>
+      <div>
+        <h2>{{.Name}}</h2>
+        <p class="pills"><span class="pill state{{if .Live}} live{{end}}">{{if .Live}}{{$.T.Live}}{{else}}{{$.T.Off}}{{end}}</span>{{with .Genre}}<span class="pill">{{.}}</span>{{end}}</p>
+        <p class="dim">{{if .Title}}{{.Title}}{{else}}{{.Description}}{{end}}</p>
+      </div>
+    </a></li>{{else}}<li class="dim">{{.T.StationsEmpty}}</li>{{end}}
+  </ul>
+</main>
+<footer>{{.T.By}} <a href="https://rootstation.com" target="_blank" rel="noopener">rootStation Broadcast Server</a>{{with .SourceURL}} · <a href="{{.}}" target="_blank" rel="noopener">{{$.T.Source}}</a>{{end}}</footer>
+</body>
+</html>
