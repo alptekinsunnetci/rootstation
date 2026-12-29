@@ -73,6 +73,21 @@ func TestStartSeqMeasuresSeconds(t *testing.T) {
 	}
 }
 
+func TestListenerSeqMeasuresBytesToo(t *testing.T) {
+	for _, x := range []struct {
+		bytesPerSecond int
+		want           time.Duration
+	}{{40000, 4 * time.Second}, {16000, 4 * time.Second}, {8000, 6500 * time.Millisecond}, {2000, maxStart}} {
+		r := NewRing(42)
+		for range 100 {
+			r.Publish(&Chunk{Dur: 500 * time.Millisecond, Data: make([]byte, x.bytesPerSecond/2)})
+		}
+		if got := time.Duration(r.Head()-r.ListenerSeq(4*time.Second)) * 500 * time.Millisecond; got != x.want {
+			t.Errorf("%d bytes a second: %v", x.bytesPerSecond, got)
+		}
+	}
+}
+
 func TestTitles(t *testing.T) {
 	b := NewTitle("Şebnem Ferah - Sil Baştan'; x", "").ICY()
 	if len(b) != 1+int(b[0])*16 {

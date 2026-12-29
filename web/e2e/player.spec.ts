@@ -17,7 +17,9 @@ for (const codec of ['mp3', 'aac', 'vorbis', 'opus', 'flac', 'ogg-flac'] as cons
         await page.addInitScript(() => {
           const A = window.Audio
           window.Audio = function () {
-            return ((window as any).lastAudio = new A())
+            const a = new A()
+            a.addEventListener('waiting', () => a.currentTime > 0 && ((window as any).pauses ??= []).push(a.currentTime))
+            return ((window as any).lastAudio = a)
           } as any
         })
         await page.goto(`http://127.0.0.1:8000/${id}/player`)
@@ -30,6 +32,7 @@ for (const codec of ['mp3', 'aac', 'vorbis', 'opus', 'flac', 'ogg-flac'] as cons
         const played = (await state()).t - a
         expect(played).toBeGreaterThan(14)
         expect(played).toBeLessThan(16.5)
+        expect(await page.evaluate(() => (window as any).pauses ?? []), 'the sound stopped at these seconds').toEqual([])
         await expect(page.locator('#player')).toHaveAttribute('data-way', way)
         await page.setViewportSize({ width: 360, height: 150 })
         await page.screenshot({ path: `${shots}/player-${codec}-${way}.png` })

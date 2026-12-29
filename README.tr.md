@@ -34,7 +34,7 @@ cd rootstation
 ```
 
 Betik iki alan adı sorar, imajları derler, her şeyi başlatır ve panel adresini bir kurulum koduyla birlikte gösterir.
-İlk derleme birkaç dakika sürer.
+İlk derleme birkaç dakika sürer; bir sürümün [hazır imajlarıyla](docs/install.md#ready-made-images) yaklaşık bir dakika.
 
 **Yalnızca denemek için** alan adlarını boş bırak. Panel `http://127.0.0.1:8080` adresinde, yayınlar 8000 portunda açılır.
 

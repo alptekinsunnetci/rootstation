@@ -141,7 +141,7 @@ func (e *Engine) handleListener(w *recorder, r *http.Request, m *mount) {
 	w.hijacked = true
 	l := &listenerConn{
 		id: newID(), conn: c, mount: m, prog: p, meta: meta, left: meta,
-		reader: reader{next: p.Ring.StartSeq(m.Options().Burst)}, started: time.Now(),
+		reader: reader{next: m.start(p.Ring)}, started: time.Now(),
 		agent: stream.CleanText(r.UserAgent(), 256), where: e.geo.Lookup(e.clientAddr(r).Addr()), access: *w.access, kick: make(chan struct{}),
 	}
 	proto := "HTTP/1.1"
@@ -274,7 +274,7 @@ func (e *Engine) pump(l *listenerConn, head []byte) string {
 			c, lagged := ring.Get(l.next)
 			if lagged {
 				// Too slow: continue near the live edge instead of holding anyone up.
-				to := ring.StartSeq(l.mount.Options().Burst)
+				to := l.mount.start(ring)
 				n := int64(to - l.next)
 				l.skipped.Add(n)
 				l.mount.skipped.Add(n)
@@ -365,4 +365,12 @@ func (l *listenerConn) write(b *batch, timeout time.Duration) (total int64, err 
 		}
 	}
 	return total, nil
+}
+
+// start is where a new listener begins. A burst from the configuration is taken as it is.
+func (m *mount) start(r *stream.Ring) uint64 {
+	if m.cfg.Load().Burst > 0 {
+		return r.StartSeq(m.Options().Burst)
+	}
+	return r.ListenerSeq(m.Options().Burst)
 }

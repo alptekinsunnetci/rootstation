@@ -34,7 +34,8 @@ cd rootstation
 ```
 
 The script asks for two domains, builds the images, starts everything and prints the address of the panel with a
-setup code. The first build takes a few minutes.
+setup code. The first build takes a few minutes; with the [ready-made images](docs/install.md#ready-made-images) of a
+release it takes about one.
 
 **Only trying it out?** Leave the domains empty. The panel is then at `http://127.0.0.1:8080` and the streams are at port 8000.
 

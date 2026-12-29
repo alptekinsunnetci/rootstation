@@ -87,19 +87,34 @@ func (r *Ring) Wait() <-chan struct{} { return *r.wake.Load() }
 
 // StartSeq returns the sequence number from which at least d of audio is
 // available, or the oldest chunk if there is less.
-func (r *Ring) StartSeq(d time.Duration) uint64 {
+func (r *Ring) StartSeq(d time.Duration) uint64 { return r.startSeq(d, 0) }
+
+// Browsers read a stream in blocks of 32 KB. At a low bit rate a few seconds are
+// not much more than one block, and the sound would stop until the next is full.
+const (
+	startBytes = 48 << 10
+	maxStart   = 12 * time.Second
+)
+
+// ListenerSeq is StartSeq for somebody who begins to listen: it goes back
+// further when d of audio is only a small amount of data.
+func (r *Ring) ListenerSeq(d time.Duration) uint64 { return r.startSeq(d, startBytes) }
+
+func (r *Ring) startSeq(d time.Duration, bytes int) uint64 {
 	seq := r.Head()
 	oldest := uint64(0)
 	if n := uint64(len(r.slots)); seq > n {
 		oldest = seq - n + 1
 	}
 	var have time.Duration
-	for seq > oldest && have < d {
+	size := 0
+	for seq > oldest && (have < d || size < bytes && have < maxStart) {
 		c, _ := r.Get(seq - 1)
 		if c == nil {
 			break
 		}
 		have += c.Dur
+		size += len(c.Data)
 		seq--
 	}
 	return seq
