@@ -24,7 +24,7 @@
       document.title = now ? `${now} · ${root.dataset.name}` : root.dataset.name;
     }
     listeners.hidden = !(d.listeners > 0);
-    if (d.listeners > 0) listeners.textContent = `${d.listeners.toLocaleString(lang)} ${listeners.dataset.text}`;
+    if (d.listeners > 0) listeners.querySelector('b').textContent = d.listeners.toLocaleString(lang);
     const list = d.recent ?? [];
     const key = JSON.stringify(list);
     if (key === shown) return;

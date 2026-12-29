@@ -26,7 +26,10 @@ h1{font-size:clamp(1.9rem,5vw,3.1rem);line-height:1.12;letter-spacing:-.02em;mar
 .pill{border:1px solid var(--line);border-radius:99px;padding:2px 12px;font-size:.82rem;background:var(--card);color:var(--dim)}
 .state::before{content:"";display:inline-block;width:.55em;height:.55em;border-radius:50%;background:currentColor;margin-right:.5em}
 .state.live{color:var(--fg);font-weight:600}
-.state.live::before{background:var(--accent);box-shadow:0 0 0 .25em color-mix(in srgb,var(--accent) 30%,transparent)}
+.state.live::before{--on-air:light-dark(#15a34a,#2fd36b);background:var(--on-air);box-shadow:0 0 0 .25em color-mix(in srgb,var(--on-air) 28%,transparent)}
+#listeners{display:inline-flex;align-items:center;gap:.45em}#listeners b{font-weight:inherit;font-variant-numeric:tabular-nums}
+#listeners svg{width:1.15em;height:1.15em}#listeners .line{stroke-width:2.2}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
 .controls{display:flex;align-items:center;gap:20px;margin:22px 0 18px}
 #toggle{flex:none;width:76px;height:76px;border:0;border-radius:50%;background:var(--accent);color:var(--on-accent);cursor:pointer;box-shadow:0 12px 28px -8px var(--accent);transition:transform .15s}

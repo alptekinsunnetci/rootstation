@@ -25,7 +25,7 @@
       <div class="side">{{if .HasLogo}}<img src="/{{.Station.ID}}/logo" alt="" width="500" height="500">{{else}}<span aria-hidden="true">{{.Initial}}</span>{{end}}</div>
     </div></div>
     <div class="now">
-      <p class="pills"><span class="pill state" id="state" data-live="{{.T.Live}}" data-off="{{.T.Off}}" hidden></span>{{with .Station.Genre}}<span class="pill">{{.}}</span>{{end}}<span class="pill" id="listeners" data-text="{{.T.Listeners}}" hidden></span></p>
+      <p class="pills"><span class="pill state" id="state" data-live="{{.T.Live}}" data-off="{{.T.Off}}" hidden></span>{{with .Station.Genre}}<span class="pill">{{.}}</span>{{end}}<span class="pill" id="listeners" title="{{.T.Listeners}}" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="line" d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="5" height="7" rx="2"/><rect x="16" y="14" width="5" height="7" rx="2"/></svg><b></b><span class="sr">{{.T.Listeners}}</span></span></p>
       <h1>{{.Station.Name}}</h1>
       <p class="song" id="title" aria-live="polite">{{.Title}}</p>
       <div class="controls">
