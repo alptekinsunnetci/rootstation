@@ -28,6 +28,7 @@ import (
 	"rootstation.com/broadcast-server/internal/config"
 	"rootstation.com/broadcast-server/internal/events"
 	"rootstation.com/broadcast-server/internal/geo"
+	"rootstation.com/broadcast-server/internal/realtime"
 	"rootstation.com/broadcast-server/internal/videolink"
 )
 
@@ -72,6 +73,7 @@ type Service struct {
 	stations   atomic.Pointer[map[string]*station]
 
 	library *library
+	instant *realtime.Server
 	viewers viewers
 	metrics counters
 	rate    rate
@@ -110,6 +112,10 @@ func New(cfg Config) (*Service, error) {
 	}
 	s := &Service{cfg: cfg, started: time.Now(), verifier: auth.NewVerifier(), geo: geo.Open(cfg.GeoDir)}
 	s.library = openLibrary(cfg.RecordDir)
+	var err error
+	if s.instant, err = realtime.NewServer(); err != nil {
+		return nil, err
+	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.viewers.byKey = map[string]*viewer{}
 	s.viewers.byAddr = map[netip.Prefix]int{}
@@ -119,7 +125,6 @@ func New(cfg Config) (*Service, error) {
 		return nil, err
 	}
 	s.snap.Store(empty)
-	var err error
 	if s.key, err = loadKey(filepath.Join(cfg.DataDir, "session.key")); err != nil {
 		return nil, err
 	}
@@ -313,6 +318,7 @@ func (s *Service) Close() {
 		st.rec.close()
 	}
 	s.sweep(time.Time{})
+	s.instant.Close()
 	s.access.Close()
 	s.stats.Close()
 	s.geo.Close()
@@ -350,6 +356,7 @@ func (s *Service) tick() {
 			return
 		case now := <-t.C:
 			s.rate.note(now, s.lineOut.Load())
+			s.tickInstant(now)
 			s.sweep(now.Add(-s.cfg.Idle))
 			for _, st := range *s.stations.Load() {
 				st.tick(now)

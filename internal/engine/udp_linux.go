@@ -1,8 +1,10 @@
 package engine
 
 import (
+	"errors"
 	"net"
 	"net/netip"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
@@ -47,4 +49,20 @@ func fromAddr(u *net.UDPConn, a netip.Addr) []byte {
 		return unix.PktInfo4(&unix.Inet4Pktinfo{Spec_dst: a.As4()})
 	}
 	return unix.PktInfo6(&unix.Inet6Pktinfo{Addr: a.As16()})
+}
+
+// withSegments adds the order to cut the data into datagrams of this size.
+func withSegments(oob []byte, size int) []byte {
+	b := make([]byte, unix.CmsgSpace(2))
+	h := (*unix.Cmsghdr)(unsafe.Pointer(&b[0]))
+	h.Level, h.Type = unix.SOL_UDP, unix.UDP_SEGMENT
+	h.SetLen(unix.CmsgLen(2))
+	*(*uint16)(unsafe.Pointer(&b[unix.CmsgLen(0)])) = uint16(size)
+	return append(oob, b...)
+}
+
+// segmentsRefused reports whether the datagrams have to be sent one by one:
+// the system or the line to this peer cannot do it otherwise.
+func segmentsRefused(err error) bool {
+	return errors.Is(err, unix.EINVAL) || errors.Is(err, unix.EIO) || errors.Is(err, unix.EOPNOTSUPP) || errors.Is(err, unix.EMSGSIZE)
 }

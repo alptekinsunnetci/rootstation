@@ -69,28 +69,49 @@ export async function addStation(page: Page, id: string) {
   return (await r.json()).source_password as string
 }
 
-/** camera sends a test picture with a clock, as OBS would, until the returned function is called. */
-export function camera(key: string, size = '640x360', keyEvery = 60, srt = '') {
-  // The top left corner shows the time in black and white stripes, see behind().
-  const bits = Array.from({ length: 16 }, (_, i) => `drawbox=x=${i * 20}:y=0:w=20:h=20:color=white:t=fill:enable='mod(floor((t*1000)/pow(2\\,${i}))\\,2)'`)
+/** camera sends a test picture with a clock, as OBS would, until stop is called. */
+export function camera(key: string, size = '640x360', keyEvery = 60, srt = '', encoder = ['-tune', 'zerolatency']) {
+  // The top left corner shows the time of day in black and white stripes, see behind().
+  const bits = Array.from({ length: 16 }, (_, i) => `drawbox=x=${i * 20}:y=0:w=20:h=20:color=white:t=fill:enable='mod(floor(time(0)*1000/pow(2\\,${i}))\\,2)'`)
   const p = spawn(
     'ffmpeg',
     ['-loglevel', 'error', '-re', '-f', 'lavfi', '-i', `testsrc2=size=${size}:rate=30,drawbox=x=0:y=0:w=320:h=20:color=black:t=fill,${bits.join(',')}`, '-re', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000'].concat(
-      ['-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-pix_fmt', 'yuv420p', '-g', String(keyEvery), '-b:v', '1500k', '-c:a', 'aac', '-b:a', '96k', ...(srt ? ['-f', 'mpegts', srt] : ['-f', 'flv', `rtmp://127.0.0.1:1935/live/${key}`])],
+      ['-c:v', 'libx264', '-preset', 'veryfast', ...encoder, '-pix_fmt', 'yuv420p', '-g', String(keyEvery), '-b:v', '1500k', '-c:a', 'aac', '-b:a', '96k', ...(srt ? ['-f', 'mpegts', srt] : ['-f', 'flv', `rtmp://127.0.0.1:1935/live/${key}`])],
     ),
     { stdio: ['ignore', 'ignore', 'inherit'] },
   )
-  const from = Date.now()
-  return { from, stop: () => p.kill('SIGKILL') }
+  return { stop: () => p.kill('SIGKILL') }
+}
+
+/** behind tells how many seconds the picture in the player is old. */
+export async function behind(page: Page) {
+  const list: number[] = []
+  for (let i = 0; i < 9; i++) {
+    list.push(
+      await page.evaluate(() => {
+        const v = document.querySelector('video')!
+        const c = document.createElement('canvas')
+        ;[c.width, c.height] = [320, 20]
+        const g = c.getContext('2d', { willReadFrequently: true })!
+        g.drawImage(v, 0, 0, (320 * v.videoWidth) / 640, (20 * v.videoHeight) / 360, 0, 0, 320, 20)
+        const now = Date.now()
+        let n = 0
+        for (let i = 0; i < 16; i++) if (g.getImageData(i * 20 + 10, 10, 1, 1).data[1]! > 128) n += 2 ** i
+        return ((now - n) & 65535) / 1000
+      }),
+    )
+    await page.waitForTimeout(210)
+  }
+  return list.sort((x, y) => x - y)[4]!
 }
 
 /** addVideo makes a video station with a public page and returns its stream key. */
-export async function addVideo(page: Page, id: string, low = true) {
+export async function addVideo(page: Page, id: string, low = true, realtime = false) {
   const headers = { 'X-Requested-With': 'rsbs' }
   await expect.poll(async () => (await (await page.request.get('/api/v1/overview')).json()).video_ready, { timeout: 15_000 }).toBe(true)
   const r = await page.request.post('/api/v1/stations', { headers, data: { id, name: id, kind: 'video' } })
   expect(r.status()).toBe(201)
-  const station = { name: id, metadata_charset: 'windows-1254', hls_enabled: true, player_accent: '#e0457b', player_background: '#16181d', video: { low_latency: low } }
+  const station = { name: id, metadata_charset: 'windows-1254', hls_enabled: true, player_accent: '#e0457b', player_background: '#16181d', video: { low_latency: low, realtime } }
   expect((await page.request.put(`/api/v1/stations/${id}`, { headers, data: station })).status()).toBe(204)
   await page.request.put(`/api/v1/stations/${id}/page`, { headers, data: { enabled: true, about: 'Deneme yayını', links: [], no_covers: false } })
   await expect.poll(async () => (await (await page.request.get(`/api/v1/stations/${id}`)).json()).live?.state, { timeout: 15_000 }).toBe('idle')

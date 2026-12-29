@@ -40,7 +40,8 @@ Downloading, deleting and every change of the settings need the password again.
 
 **Video** is handled in containers of its own. The one that takes the streams and the one that decodes them have no network at all. Streams to other
 platforms leave through a third one, which connects to public addresses only. The stream keys of platforms and the passphrases for
-SRT are encrypted in the database.
+SRT are encrypted in the database. For [WebRTC](video.md#webrtc) the server uses no outside servers (STUN or TURN), and the player
+does not send it the addresses that viewers have in their own network.
 
 **Input** from encoders and listeners is limited in size and time: request headers, titles, bit rate, connections
 per address, waiting time. Uploaded files are converted by ffmpeg in a container without network access to the

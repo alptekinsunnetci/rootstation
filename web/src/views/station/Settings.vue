@@ -12,7 +12,7 @@ const emit = defineEmits<{ changed: [] }>()
 const router = useRouter()
 const base = `/stations/${props.s.id}`
 const { name, description, genre, url, metadata_charset, hls_enabled, player_accent, player_background, player_mount } = props.s
-const f = reactive({ name, description, genre, url, metadata_charset, hls_enabled, player_accent, player_background, player_mount, video: props.s.video && { low_latency: !!props.s.video.low_latency, backup_minutes: props.s.video.backup_minutes || 10 } })
+const f = reactive({ name, description, genre, url, metadata_charset, hls_enabled, player_accent, player_background, player_mount, video: props.s.video && { low_latency: !!props.s.video.low_latency, realtime: !!props.s.video.realtime, backup_minutes: props.s.video.backup_minutes || 10 } })
 const video = isVideo(props.s)
 const extra = [48, 64, 96, 128, 192] // the media service knows these
 const a = reactive({ disabled: props.s.disabled, renditions: [...props.s.renditions], quotas: { ...props.s.quotas }, record_gb: props.s.video?.record_gb, qualities: props.s.video && [...(props.s.video.qualities ?? [])] })
@@ -46,6 +46,9 @@ async function remove() {
       <label class="field">{{ t('Web site') }}<input v-model="f.url" type="url" placeholder="https://" maxlength="300" /></label>
       <label v-if="f.video" class="check switch"
         ><input v-model="f.video.low_latency" type="checkbox" /><span>{{ t('Low latency') }}<br /><small>{{ t('Viewers are about 2 to 4 seconds behind, without it 4 to 10. Turn it off if the encoder or the viewers have a poor line.') }}</small></span></label
+      >
+      <label v-if="f.video" class="check switch"
+        ><input v-model="f.video.realtime" type="checkbox" /><span>{{ t('WebRTC') }}<br /><small>{{ t('Viewers see the picture almost at once, for programmes that talk with them. The encoder must not use B-frames, and your administrator has to open a UDP port. Where it does not work, the player takes HLS.') }}</small></span></label
       >
       <label v-if="f.video" class="field">{{ t('Longest time for the backup video, in minutes') }}<input v-model.number="f.video.backup_minutes" type="number" min="1" max="1440" required /></label>
       <label v-if="!video" class="field"

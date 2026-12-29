@@ -38,6 +38,8 @@ type video struct {
 
 	ports []net.Listener // guarded by Engine.applyMu
 	srt   []*srtPort     // likewise
+	udp   atomic.Int32   // its port, 0 while it is closed
+	names publicAddrs
 
 	mu     sync.Mutex
 	conns  map[net.Conn]struct{} // of encoders
@@ -78,6 +80,9 @@ func (v *video) init(e *Engine) {
 			}
 			h.Del(videolink.EdgeHeader)
 			h.Set(videolink.EdgesHeader, e.videoEdges())
+			if h.Del(videolink.AddrsHeader); isWHEP(p.In.URL.Path) {
+				h.Set(videolink.AddrsHeader, e.udpAddrs(p.In))
+			}
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			w.(*recorder).quiet = false // the video service has not written a record
@@ -152,6 +157,7 @@ func (e *Engine) applyVideo(s *config.Snapshot) {
 				continue
 			}
 			v.srt = append(v.srt, p)
+			v.udp.Store(int32(p.u.LocalAddr().(*net.UDPAddr).Port))
 		}
 		for _, addr := range e.cfg.RTMPListen {
 			ln, err := net.Listen("tcp", addr)
@@ -171,6 +177,7 @@ func (e *Engine) applyVideo(s *config.Snapshot) {
 			p.close()
 		}
 		v.ports, v.srt = nil, nil
+		v.udp.Store(0)
 	}
 }
 
@@ -243,6 +250,12 @@ func (v *video) close() {
 	for c := range v.conns {
 		c.Close()
 	}
+}
+
+// isWHEP recognises /{station}/whep and what is below.
+func isWHEP(path string) bool {
+	_, rest, _ := strings.Cut(strings.TrimPrefix(path, "/"), "/")
+	return rest == "whep" || strings.HasPrefix(rest, "whep/")
 }
 
 // routeVideo passes on requests for video stations.

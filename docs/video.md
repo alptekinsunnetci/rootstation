@@ -89,6 +89,28 @@ With **low latency** in the settings of the station, viewers are about 2 to 4 se
 In our test, with Chrome on the same network and a keyframe every 2 seconds, it was 1.7 and 3.7 seconds. Phones and
 slow lines need more.
 
+### WebRTC
+
+With **WebRTC** in the settings of the station, viewers see the picture almost at once, for programmes in which you talk with
+them or for auctions and games. In our test with Chrome on the same computer they were 0.2 seconds behind; the way
+through the internet comes on top.
+
+- Open port **9000 UDP** to the internet, the same as for [SRT](#srt). Behind a router that translates addresses, forward it and
+  set the domain of the streams, because the server tells browsers the addresses that the DNS has for it.
+- The encoder must not use **B-frames**, because browsers cannot show them by WebRTC. In OBS Studio with x264 choose the tune *zerolatency*; with NVENC,
+  Quick Sync or AMF set *Max B-frames* to 0. The page of the station says so when it finds B-frames.
+- Set the keyframe interval to 2 seconds or less. New viewers wait for the next keyframe.
+- The player uses HLS by itself where WebRTC does not work: when a network blocks UDP, the browser has no H.264 for WebRTC, the
+  encoder uses B-frames, or the line of the viewer is too slow.
+- Viewers by WebRTC always get the picture of the encoder, without [more qualities](#more-qualities), and always from the main
+  server, not from [edge servers](#several-servers). For many viewers HLS is the better choice.
+- In our test 300 viewers of a stream with 1.6 Mbps received 430 Mbps without a lost packet, and with 400 about 1 % of the packets were lost. The
+  server had 16 cores and ran the test viewers, too.
+- The sound is converted to Opus with 128 kbps, only while somebody watches by WebRTC.
+
+`https://stream.example.com/tv1/whep` is the address for other programs that receive WebRTC by WHEP. The connection is
+always encrypted. Recordings and other platforms are not affected.
+
 The player starts without sound when the browser does not allow sound before a click. Add `?autoplay=0` to the
 address of the player if it should wait for a click.
 

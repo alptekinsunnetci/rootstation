@@ -70,6 +70,12 @@ export const qualityProblem = (code: string): string =>
     ? t('The server is too busy to make the smaller qualities. It tries again in a minute; the main quality is not affected.')
     : t('The smaller qualities cannot be made now. The server tries again; the main quality is not affected.')
 
+/** instantProblem explains why viewers get HLS instead of WebRTC. */
+export const instantProblem = (code: string): string =>
+  code === 'b_frames'
+    ? t('WebRTC does not work, because the encoder uses B-frames. Set them to 0; with x264 in OBS choose the tune “zerolatency”. Until then viewers get HLS.')
+    : t('WebRTC has no sound now, because it cannot be converted. The server tries again.')
+
 /** targetProblem explains why another platform does not get the stream. */
 export function targetProblem(code: string): string {
   const texts: Record<string, string> = {

@@ -508,8 +508,9 @@ func (c *call) stationUpdate() error {
 		PlayerMount      string `json:"player_mount"`
 
 		Video *struct {
-			LowLatency    bool `json:"low_latency"`
-			BackupMinutes *int `json:"backup_minutes,omitempty"`
+			LowLatency    bool  `json:"low_latency"`
+			Realtime      *bool `json:"realtime,omitempty"`
+			BackupMinutes *int  `json:"backup_minutes,omitempty"`
 		} `json:"video,omitempty"` // only of video stations; missing: unchanged
 	}
 	if err := c.read(&in); err != nil {
@@ -528,6 +529,9 @@ func (c *call) stationUpdate() error {
 		if s.Kind == config.KindVideo && in.Video != nil {
 			v := *s.Video
 			v.LowLatency = in.Video.LowLatency
+			if in.Video.Realtime != nil {
+				v.Realtime = *in.Video.Realtime
+			}
 			if m := in.Video.BackupMinutes; m != nil {
 				if v.BackupMinutes = *m; *m < 0 || *m > 24*60 {
 					return nil, invalid("the backup video can play for at most a day")

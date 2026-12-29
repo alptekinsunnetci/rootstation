@@ -1,22 +1,9 @@
-import { expect, test, type Page } from '@playwright/test'
-import { addVideo, camera, fits, shots, watch } from './helpers'
+import { expect, test } from '@playwright/test'
+import { addVideo, behind, camera, fits, shots, watch } from './helpers'
 
 const base = 'http://127.0.0.1:8000'
 
 const onAir = (id: string) => expect.poll(async () => (await fetch(`${base}/${id}/live.m3u8`)).status, { timeout: 25_000 }).toBe(200)
-
-/** clock reads the time of the test picture in milliseconds, modulo 65,536. */
-const clock = (page: Page) =>
-  page.evaluate(() => {
-    const v = document.querySelector('video')!
-    const c = document.createElement('canvas')
-    ;[c.width, c.height] = [320, 20]
-    const g = c.getContext('2d', { willReadFrequently: true })!
-    g.drawImage(v, 0, 0, (320 * v.videoWidth) / 640, (20 * v.videoHeight) / 360, 0, 0, 320, 20)
-    let n = 0
-    for (let i = 0; i < 16; i++) if (g.getImageData(i * 20 + 10, 10, 1, 1).data[1]! > 128) n += 2 ** i
-    return n
-  })
 
 for (const low of [true, false]) {
   test(`video plays with ${low ? 'low' : 'usual'} latency`, async ({ page }) => {
@@ -36,14 +23,7 @@ for (const low of [true, false]) {
       const passed = (Date.now() - from) / 1000
       expect(passed - played, 'plays without a gap').toBeLessThan(1)
       expect(played, 'catches up at 1.1 times the speed at most').toBeLessThan(passed * 1.1 + 0.5)
-      // ffmpeg needs a moment to start, so the real delay is a little shorter.
-      const delays = []
-      for (let i = 0; i < 9; i++) {
-        const n = await clock(page)
-        delays.push(((((Date.now() - cam.from - n) % 65536) + 65536) % 65536) / 1000)
-        await page.waitForTimeout(210)
-      }
-      const delay = delays.sort((x, y) => x - y)[4]!
+      const delay = await behind(page)
       console.log(`${id}: ${delay.toFixed(2)} s behind the encoder`)
       expect(delay).toBeLessThan(low ? 5 : 12)
       await page.screenshot({ path: `${shots}/video-${id}.png` })

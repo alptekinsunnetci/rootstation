@@ -16,6 +16,7 @@ import (
 	"rootstation.com/broadcast-server/internal/av"
 	"rootstation.com/broadcast-server/internal/config"
 	"rootstation.com/broadcast-server/internal/events"
+	"rootstation.com/broadcast-server/internal/realtime"
 	"rootstation.com/broadcast-server/internal/rtmp"
 	"rootstation.com/broadcast-server/internal/srt"
 	"rootstation.com/broadcast-server/internal/stream"
@@ -61,9 +62,10 @@ type station struct {
 	rec       *recorder
 	recording atomic.Bool
 
-	ladder ladder    // smaller qualities
-	others targets   // other platforms
-	fillAt time.Time // when the backup video begins; guarded by mu
+	ladder  ladder    // smaller qualities
+	others  targets   // other platforms
+	instant instant   // viewers by WebRTC
+	fillAt  time.Time // when the backup video begins; guarded by mu
 
 	posterAt time.Time // only for tick
 	drawing  atomic.Bool
@@ -98,6 +100,7 @@ func (s *Service) newStation(c *config.Station) *station {
 	st.rec = newRecorder(st)
 	st.live.Finished = st.rec.add
 	st.ladder.st, st.others.st = st, st
+	st.instant = instant{st: st, stream: realtime.NewStream(c.ID)}
 	return st
 }
 
@@ -144,6 +147,7 @@ func (st *station) remove() {
 	st.live.Reset()
 	st.ladder.reset()
 	st.others.reset()
+	st.instant.stream.End()
 	st.rec.close()
 	st.s.endViewers(st, "station_removed")
 }
@@ -172,6 +176,7 @@ func (st *station) attach(src *source) bool {
 func (st *station) detach(src *source, wait time.Duration) {
 	st.live.Break()
 	st.ladder.stop()
+	st.instant.stop()
 	st.mu.Lock()
 	st.src, st.idle = nil, time.Now().Add(wait)
 	st.mu.Unlock()
@@ -200,6 +205,7 @@ func (st *station) tick(now time.Time) {
 		st.live.Reset()
 		st.ladder.reset()
 		st.others.reset()
+		st.instant.stream.End()
 		st.rec.add(nil)
 		st.picture.Store(nil)
 		st.mu.Lock()
@@ -450,6 +456,7 @@ func (in *input) pass(p *av.Packet, v *av.Video, a *av.Audio, now time.Time) err
 	}
 	in.st.ladder.feed(p, v, a, now)
 	in.st.others.feed(p, v, a)
+	in.st.instant.feed(p, v, a)
 	return nil
 }
 

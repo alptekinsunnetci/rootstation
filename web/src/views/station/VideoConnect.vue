@@ -4,7 +4,7 @@ import { api } from '../../api'
 import Copy from '../../components/Copy.vue'
 import { num, since, when } from '../../format'
 import { t } from '../../i18n'
-import { qualityProblem, videoProblem } from '../../names'
+import { instantProblem, qualityProblem, videoProblem } from '../../names'
 import type { Station } from '../../types'
 import BackupVideo from './BackupVideo.vue'
 import Srt from './Srt.vue'
@@ -72,6 +72,7 @@ const connection = computed(() => (live.value?.protocol ?? '').toUpperCase() + '
             <tr><th>{{ t('Sound') }}</th><td class="t">AAC</td></tr>
             <tr><th>{{ t('Rate control') }}</th><td class="t">CBR<small v-if="limit">{{ t('up to {0} kbps, picture and sound together', num(limit)) }}</small></td></tr>
             <tr><th>{{ t('Keyframe interval') }}</th><td class="t">{{ t('2 seconds') }}<small>{{ t('It decides how far viewers are behind. With “automatic” it is often 8 to 10 seconds.') }}</small></td></tr>
+            <tr v-if="s.video?.realtime"><th>{{ t('B-frames') }}</th><td class="t">0<small>{{ t('With x264 in OBS: tune “zerolatency”. WebRTC cannot show them.') }}</small></td></tr>
           </tbody>
         </table>
       </section>
@@ -92,10 +93,12 @@ const connection = computed(() => (live.value?.protocol ?? '').toUpperCase() + '
             <div v-if="live.line"><dt>{{ t('Line') }}</dt><dd>{{ t('{0} ms round trip', num(live.line.rtt_ms, 0)) }}<small>{{ t('{0}% lost, {1}% sent again', share(live.line.lost), share(live.line.repeated)) }}</small></dd></div>
             <div><dt>{{ t('Encoder') }}</dt><dd>{{ live.encoder || '–' }}</dd></div>
             <div v-if="s.video?.qualities?.length"><dt>{{ t('Smaller qualities') }}</dt><dd>{{ live.qualities?.map((h) => h + 'p').join(', ') || '–' }}</dd></div>
+            <div v-if="live.webrtc"><dt>{{ t('Viewers by WebRTC') }}</dt><dd>{{ num(live.webrtc.viewers) }}</dd></div>
           </dl>
           <p v-if="(live.keyframe_seconds ?? 0) > 4" class="note warn">{{ t('The keyframe interval is long, so viewers are far behind and wait long for the first picture. Set it to 2 seconds in the encoder.') }}</p>
           <p v-if="live.width && !live.sound" class="note warn">{{ t('The stream has no sound.') }}</p>
           <p v-if="live.quality_problem" class="note warn">{{ qualityProblem(live.quality_problem) }}</p>
+          <p v-if="live.webrtc?.problem" class="note warn">{{ instantProblem(live.webrtc.problem) }}</p>
           <button :disabled="kicking" @click="kick">{{ t('Disconnect encoder') }}</button>
           <p v-if="kickError" class="note bad" role="alert">{{ kickError }}</p>
         </template>
@@ -109,6 +112,10 @@ const connection = computed(() => (live.value?.protocol ?? '').toUpperCase() + '
         <Copy :text="embed" />
         <p class="muted apps">{{ t('Address for apps and players such as VLC:') }}</p>
         <Copy :text="`${base}/${s.id}/live.m3u8`" />
+        <template v-if="s.video?.realtime">
+          <p class="muted apps">{{ t('Address for programs that receive WebRTC by WHEP:') }}</p>
+          <Copy :text="`${base}/${s.id}/whep`" />
+        </template>
       </section>
     </div>
   </div>

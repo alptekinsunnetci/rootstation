@@ -28,6 +28,7 @@ export interface Live {
   qualities?: number[]
   quality_kbps?: number
   quality_problem?: string
+  webrtc?: { viewers: number; problem?: string }
   line?: { rtt_ms: number; latency_ms: number; packets: number; repeated: number; lost: number }
   targets?: { id: string; state: string; since: string; problem?: string; detail?: string }[]
   recording?: boolean
@@ -108,7 +109,7 @@ export interface Station {
   live?: Live | null
   srt?: boolean
   targets?: VideoTarget[]
-  video?: { low_latency?: boolean; record?: boolean; publish?: boolean; keep_days?: number; record_gb?: number; qualities?: number[]; backup_minutes?: number }
+  video?: { low_latency?: boolean; realtime?: boolean; record?: boolean; publish?: boolean; keep_days?: number; record_gb?: number; qualities?: number[]; backup_minutes?: number }
   backup_file: {
     name: string
     size: number

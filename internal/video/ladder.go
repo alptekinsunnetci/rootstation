@@ -54,6 +54,7 @@ type ladderRun struct {
 	video   *av.Video
 	audio   *av.Audio
 	offset  int64 // time of the source that is zero for the transcoder
+	once    sync.Once
 	failed  chan struct{}
 	done    chan struct{}
 }
@@ -112,13 +113,7 @@ func (l *ladder) feed(p *av.Packet, v *av.Video, a *av.Audio, now time.Time) {
 	}
 }
 
-func (r *ladderRun) fail() {
-	select {
-	case <-r.failed:
-	default:
-		close(r.failed)
-	}
-}
+func (r *ladderRun) fail() { r.once.Do(func() { close(r.failed) }) }
 
 func (l *ladder) report(problem string, kbps int) {
 	l.mu.Lock()
@@ -188,7 +183,11 @@ func (l *ladder) work(r *ladderRun, before chan struct{}) {
 	}
 	fail := func(err error) {
 		slog.Warn("no smaller qualities", "station", l.st.id, "err", err)
-		l.report("failed", 0)
+		l.mu.Lock()
+		if l.made = 0; l.problem != "slow" {
+			l.problem = "failed"
+		}
+		l.mu.Unlock()
 		r.fail()
 		for _, x := range r.list {
 			x.live.Forget()
@@ -266,11 +265,18 @@ func (l *ladder) work(r *ladderRun, before chan struct{}) {
 		w.Close()
 	}
 	readers.Wait()
+	regular := false
 	select {
-	case <-sent: // the regular end
-		c.Close()
+	case <-sent:
+		select {
+		case <-r.failed: // sending has noticed it first
+		default:
+			regular = true
+		}
 	default:
-		c.Close()
+	}
+	c.Close()
+	if !regular {
 		fail(err)
 	}
 	<-sent

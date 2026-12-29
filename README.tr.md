@@ -74,6 +74,7 @@ BUTT, Mixxx, Liquidsoap, AzuraCast ve rootStation için ayrıntılar: [docs/enco
   HTTPS portundan şifreli (RTMPS) olarak alır; düşük gecikmeli HLS ile dağıtır.
 - **Her hatta uygun kalite:** Yayının daha küçük sürümleri üretilebilir; oynatıcı aralarında kendisi geçer.
 - **SRT:** Mobil ve uzak yayıncılar için; her zaman şifrelidir, yolda kaybolan veri yeniden gönderilir.
+- **WebRTC:** İzleyiciler görüntüyü neredeyse anında görür; izleyiciyle konuşulan yayınlar için uygundur.
 - **Diğer platformlar:** Sunucu yayını YouTube, Twitch gibi platformlara da iletir; yayın programı yalnızca bir kez gönderir.
 - **Kayıt ve yedek görüntü:** Her yayın kaydedilebilir, sonradan sayfada izlenir veya indirilir. Yayın programı koparsa
   izleyiciler yedek görüntüyü görür.

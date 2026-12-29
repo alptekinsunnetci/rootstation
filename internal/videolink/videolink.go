@@ -31,6 +31,7 @@ const (
 	SecureHeader = "X-Rsbs-Secure"
 	EdgeHeader   = "X-Rsbs-Edge"  // id of the edge server that asks, see EdgePath
 	EdgesHeader  = "X-Rsbs-Edges" // base addresses of the edge servers, for pages
+	AddrsHeader  = "X-Rsbs-Addrs" // where the visitor can send UDP to, for WebRTC
 )
 
 // EdgePath begins what only edge servers may ask on the public socket:
@@ -102,7 +103,7 @@ func ReadHello(c net.Conn) (*Conn, error) {
 	return x, nil
 }
 
-// Datagram is one UDP packet of SRT on its way between the engine and the
+// Datagram is one UDP packet of SRT or WebRTC on its way between the engine and the
 // video service.
 type Datagram struct {
 	Peer   netip.AddrPort // where it came from, or goes to
@@ -151,4 +152,4 @@ func ReadDatagram(r *bufio.Reader) (d Datagram, err error) {
 }
 
 // DatagramReader has room for the longest datagram.
-func DatagramReader(r io.Reader) *bufio.Reader { return bufio.NewReaderSize(r, 64<<10) }
+func DatagramReader(r io.Reader) *bufio.Reader { return bufio.NewReaderSize(r, 256<<10) }

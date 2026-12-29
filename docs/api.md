@@ -65,7 +65,7 @@ api PUT /stations/radio1/admin '{"disabled":true,"renditions":[],"quotas":{"max_
 | `GET /stations` | owner | The same list without the engine |
 | `POST /stations` | admin | `id`, `kind` (`radio` or `video`; without it `radio`), `name`, `owners` (user ids), `quotas`. Makes the mount and the `source_password`, or the `stream_key` of a [video station](video.md). |
 | `GET /stations/{id}` | owner | Settings, mounts, live state (`mounts[].live`, or `live` of a video station) and address for encoders |
-| `PUT /stations/{id}` | owner | `name`, `description`, `genre`, `url`, `metadata_charset`, `hls_enabled`, `player_accent`, `player_background`, `player_mount`, `video` (only video stations: `low_latency`, `backup_minutes`) |
+| `PUT /stations/{id}` | owner | `name`, `description`, `genre`, `url`, `metadata_charset`, `hls_enabled`, `player_accent`, `player_background`, `player_mount`, `video` (only video stations: `low_latency`, `realtime` (WebRTC), `backup_minutes`) |
 | `PUT /stations/{id}/admin` | admin | `disabled`, `renditions` (extra HLS bit rates: up to three of 48, 64, 96, 128, 192), `quotas`; of video stations `qualities` (heights: 1080, 720, 480, 360) and `record_gb` |
 | `PUT /stations/{id}/page` | owner | The public page: `enabled`, `about` (plain text), `links` (up to 12 with `label` and `url`), `no_covers` (do not look up covers of the songs) |
 | `DELETE /stations/{id}` | admin | The id cannot be used again, so that a new station does not inherit old statistics |
@@ -144,6 +144,9 @@ These need no key.
 | `…/stations` | List of the public pages, if the administrator has switched it on |
 | `…/radio1/logo` | Logo |
 | `…/radio1/nowplaying.json` | `station`, `name`, `online`, `live`, `playing`, `title`, `codec`, `bitrate_kbps`, `stream`, `hls`, `listeners` (unless hidden); with a public page also `since`, `recent`, the last songs, and `cover`, the address of the current song's cover once it is found |
+| `…/tv1/live.m3u8` | HLS of a [video station](video.md) |
+| `…/tv1/whep` | [WebRTC](video.md#webrtc) by WHEP: `POST` an SDP offer (`application/sdp`), get `201` with the answer; `DELETE` the address in `Location` to end. `406`: no H.264 in the offer, `409`: not on air or not available now, `503`: a limit is reached |
+| `…/tv1/status.json` | `online`, and `webrtc` when it can be used now |
 | `…/status-json.xsl` | All mounts in the format of Icecast 2.4, unless switched off |
 | `…/admin/metadata?mount=…&mode=updinfo&song=…` | Sets the title, with the source password |
 

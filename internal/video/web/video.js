@@ -10,9 +10,12 @@
   const native = video.canPlayType('application/vnd.apple.mpegurl') && (phone || !(window.MediaSource || window.ManagedMediaSource));
 
   let at = 0; // where a recording goes on
+  let stopped = 0; // when the viewer pressed pause
   let hls = null, online = Boolean(source), wanted = !source && !/[?&]autoplay=0\b/.test(location.search), failures = 0, timer = 0, session = '', started = false;
+  let rtc = null, instant = false, notBefore = 0; // WebRTC: whether the station offers it, and when to try it again
   let remote = '', heard = 0, asking = false, avoid = ''; // the edge server that sends the stream, and when it last did
 
+  const loaded = () => hls || rtc || video.src;
   const flag = (name, on) => root.classList.toggle(name, on);
   function show() {
     flag('off', !started || !online);
@@ -40,6 +43,7 @@
     clearTimeout(timer);
     goodbye();
     if (hls) { hls.destroy(); hls = null; }
+    if (rtc) { rtc.close(); rtc = null; video.srcObject = null; }
     if (video.src) { video.removeAttribute('src'); video.load(); }
     started = false; remote = '';
     flag('edge', false);
@@ -69,9 +73,66 @@
     });
   }
 
+  // WebRTC (WHEP) is tried first. Whatever goes wrong, HLS takes over.
+  async function direct() {
+    const pc = rtc = new RTCPeerConnection();
+    const other = (wait) => { // HLS instead
+      if (pc !== rtc) return;
+      notBefore = Date.now() + wait;
+      teardown();
+      start();
+      show();
+    };
+    root.dataset.way = 'webrtc';
+    const stream = new MediaStream();
+    pc.ontrack = (e) => stream.addTrack(e.track);
+    pc.addTransceiver('video', { direction: 'recvonly' });
+    pc.addTransceiver('audio', { direction: 'recvonly' });
+    try {
+      const sdp = (await pc.createOffer()).sdp.replace(/useinbandfec=1/g, 'useinbandfec=1;stereo=1'); // without addresses of the viewer
+      await pc.setLocalDescription({ type: 'offer', sdp });
+      const r = await fetch(`/${station}/whep`, { method: 'POST', headers: { 'Content-Type': 'application/sdp' }, body: sdp, signal: AbortSignal.timeout(5000) });
+      const sid = r.ok && r.headers.get('Location')?.split('/').pop();
+      if (pc !== rtc) { if (sid) navigator.sendBeacon(`/${station}/hls/${sid}/leave`); return; }
+      if (!sid) return other(60000);
+      session = sid;
+      await pc.setRemoteDescription({ type: 'answer', sdp: await r.text() });
+    } catch { return other(60000); }
+    if (pc !== rtc) return;
+    video.srcObject = stream;
+    play();
+    // No connection at first means that UDP does not get through. Later the
+    // picture may stand still because the encoder pauses: then nothing comes.
+    const begun = Date.now();
+    let frames = 0, bytes = 0, moved = begun, poor = 0;
+    const watch = setInterval(async () => {
+      if (pc !== rtc) return clearInterval(watch);
+      let s = null;
+      (await pc.getStats()).forEach((x) => { if (x.type === 'inbound-rtp' && x.kind === 'video') s = x; });
+      if (pc !== rtc) return;
+      const now = Date.now(), decoded = s?.framesDecoded ?? 0, received = s?.bytesReceived ?? 0;
+      const gone = ['disconnected', 'failed', 'closed'].includes(pc.connectionState) || pc.getReceivers()[0]?.transport?.state === 'closed';
+      if (decoded > frames) { moved = now; poor = Math.max(0, poor - 0.25); }
+      else if (frames && received > bytes && !document.hidden) poor++;
+      if (frames && now - moved > 1000) flag('wait', true);
+      [frames, bytes] = [decoded, received];
+      if (!frames) {
+        if (pc.connectionState !== 'connected') { if (now - begun > 6000) other(Infinity); }
+        else if (now - begun > 15000) other(60000); // it begins with a key frame, which may take a while
+      }
+      else if (poor > 8) other(Infinity); // the line is too slow for this
+      else if (gone && now - moved > 1500 || now - moved > 20000) {
+        if (now - begun < 30000) notBefore = now + 60000;
+        teardown();
+        check();
+      }
+    }, 500);
+  }
+
   async function start() {
     const url = source || `/${station}/live.m3u8`;
     flag('wait', true);
+    if (instant && !source && Date.now() >= notBefore) return direct();
     if (native) {
       root.dataset.way = 'native';
       video.src = url;
@@ -132,7 +193,7 @@
 
   async function check() {
     clearTimeout(timer);
-    if (source) { if (wanted && !hls && !video.src) start(); return show(); }
+    if (source) { if (wanted && !loaded()) start(); return show(); }
     let d = null;
     try {
       const r = await fetch(`/${station}/status.json`, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
@@ -140,32 +201,36 @@
     } catch { /* the next round tries again */ }
     if (d) {
       document.dispatchEvent(new CustomEvent('station', { detail: d }));
-      if (d.online && !online) failures = 0;
-      online = d.online;
-      if (!online && (!started || video.paused || video.readyState < 3)) {
-        if (hls || video.src) teardown();
+      const before = online;
+      instant = Boolean(d.webrtc && window.RTCPeerConnection);
+      online = d.online || instant && Date.now() >= notBefore; // WebRTC is ready before HLS
+      if (online && !before) failures = 0;
+      if (!online && (!started || rtc || video.paused || video.readyState < 3)) {
+        if (loaded()) teardown();
         notice(say.off, say.offHint);
       }
     }
-    if (online && wanted && !hls && !video.src) start();
+    if (online && wanted && !loaded()) start();
+    if (rtc && !wanted && video.paused && Date.now() - stopped > 60000) teardown(); // it would go on receiving
     show();
     timer = setTimeout(check, document.hidden && !wanted ? 30000 : 5000);
   }
 
   const latency = () => hls?.latency ?? 0;
   function follow() {
-    if (!hls || video.paused) return flag('edge', !video.paused && started);
+    if (rtc || !hls || video.paused) return flag('edge', !video.paused && started);
     flag('edge', latency() < (hls.targetLatency ?? 6) + 4);
   }
   function toLive() {
+    if (rtc) return;
     if (hls?.liveSyncPosition) video.currentTime = hls.liveSyncPosition;
     else if (video.seekable.length) video.currentTime = video.seekable.end(video.seekable.length - 1) - 3;
   }
   function toggle() {
     wanted = video.paused;
-    if (!wanted) { video.pause(); return show(); }
+    if (!wanted) { stopped = Date.now(); video.pause(); return show(); }
     if (!started) video.muted = false; // after a click browsers allow sound
-    if (!started && !hls && !video.src) return check();
+    if (!started && !loaded()) return check();
     if (!source) toLive(); // live again, not where it was paused
     else if (video.ended) video.currentTime = 0;
     play();

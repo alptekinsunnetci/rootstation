@@ -24,6 +24,7 @@ const parts = computed(() => [
   ['Fluent UI (Microsoft)', t('Icons, greys and shadows of this panel'), 'MIT'],
   ['hls.js', t('HLS in the player'), 'Apache 2.0'],
   ['CertMagic, ACMEz', t('Certificates from Let’s Encrypt'), 'Apache 2.0'],
+  ['Pion WebRTC', t('Video without delay'), 'MIT'],
   ['pgx', t('Connection to PostgreSQL'), 'MIT'],
   ['maxminddb-golang', t('Reads the country and city databases'), 'ISC'],
   ['Natural Earth', t('Outlines of the countries on the map'), t('Public domain')],

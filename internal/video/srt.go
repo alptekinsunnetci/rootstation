@@ -51,22 +51,14 @@ func (s *Service) acceptSRT(ln net.Listener) {
 
 func (s *Service) carrySRT(c net.Conn) {
 	defer c.Close()
-	var mu sync.Mutex
-	var b []byte
-	send := func(to netip.AddrPort, p []byte, d videolink.Datagram) {
-		mu.Lock()
-		defer mu.Unlock()
-		d.Peer, d.Data = to, p
-		b = videolink.AppendDatagram(b[:0], d)
-		c.SetWriteDeadline(time.Now().Add(time.Second))
-		if _, err := c.Write(b); err != nil {
-			c.Close()
-		}
-	}
+	o := newOutlet(c)
+	defer o.close()
 	ways := sync.Map{} // peer -> the addresses that belong to it
 	l := srt.Listen(srt.Config{Max: maxSRT, Handle: s.handleSRT, Send: func(to netip.AddrPort, p []byte) {
 		if w, ok := ways.Load(to); ok {
-			send(to, p, w.(videolink.Datagram))
+			d := w.(videolink.Datagram)
+			d.Peer, d.Data = to, p
+			o.send(d)
 		}
 	}})
 	defer l.Close()
@@ -82,6 +74,9 @@ func (s *Service) carrySRT(c net.Conn) {
 		if err != nil {
 			return
 		}
+		if s.instant.Packet(d, o.send) {
+			continue
+		}
 		if w, ok := ways.Load(d.Peer); !ok || w.(videolink.Datagram).Client != d.Client || w.(videolink.Datagram).Server != d.Server {
 			if seen++; seen > 10_000 { // addresses are cheap to invent; those in use come back with the next packet
 				ways.Clear()
@@ -90,6 +85,66 @@ func (s *Service) carrySRT(c net.Conn) {
 			ways.Store(d.Peer, videolink.Datagram{Client: d.Client, Server: d.Server})
 		}
 		l.Packet(d.Peer, d.Client, d.Server, d.Data)
+	}
+}
+
+// outlet collects datagrams on their way out and writes many of them at once.
+// It waits a moment, because the engine is much faster when it gets all
+// packets of a picture together.
+type outlet struct {
+	c    net.Conn
+	wake chan struct{}
+	done chan struct{}
+
+	mu  sync.Mutex
+	buf []byte
+}
+
+const (
+	outletSize = 8 << 20 // what does not fit is lost, as on any line
+	gather     = time.Millisecond
+)
+
+func newOutlet(c net.Conn) *outlet {
+	o := &outlet{c: c, wake: make(chan struct{}, 1), done: make(chan struct{})}
+	go o.work()
+	return o
+}
+
+func (o *outlet) close() { close(o.done) }
+
+func (o *outlet) send(d videolink.Datagram) {
+	o.mu.Lock()
+	if len(o.buf) < outletSize {
+		o.buf = videolink.AppendDatagram(o.buf, d)
+	}
+	o.mu.Unlock()
+	select {
+	case o.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (o *outlet) work() {
+	var b []byte
+	for {
+		select {
+		case <-o.wake:
+			time.Sleep(gather)
+		case <-o.done: // the rest, such as farewells
+			o.done = nil
+		}
+		o.mu.Lock()
+		b, o.buf = o.buf, b[:0]
+		o.mu.Unlock()
+		o.c.SetWriteDeadline(time.Now().Add(2 * time.Second))
+		if _, err := o.c.Write(b); err != nil {
+			o.c.Close() // the engine connects again
+			return
+		}
+		if o.done == nil {
+			return
+		}
 	}
 }
 

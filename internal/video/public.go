@@ -161,6 +161,10 @@ func (s *Service) route(w *counter, r *request) {
 		s.hls(w, r, st, sub)
 		return
 	}
+	if sub, ok := strings.CutPrefix(rest+"/", "whep/"); ok {
+		s.whep(w, r, st, strings.TrimSuffix(sub, "/"))
+		return
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -414,7 +418,8 @@ func (s *Service) status(w http.ResponseWriter, st *station) {
 		Height  int    `json:"height,omitempty"`
 		HLS     string `json:"hls"`
 		Low     bool   `json:"low_latency"`
-	}{Station: st.id, Name: c.Name, HLS: "/" + st.id + "/live.m3u8", Low: c.Video.LowLatency}
+		Instant bool   `json:"webrtc"`
+	}{Station: st.id, Name: c.Name, HLS: "/" + st.id + "/live.m3u8", Low: c.Video.LowLatency, Instant: st.instant.ready()}
 	out.State, _ = st.state()
 	h, _, ok := st.live.Ready()
 	if out.Online = ok; ok {

@@ -222,14 +222,15 @@ func TestVideoStation(t *testing.T) {
 	e.eventually("on air again", func() bool { return get("tv").Live.Source })
 	a.do("DELETE", "/stations/tv/mounts/video/source", nil, 204, nil)
 
-	in := m{"name": "TV", "metadata_charset": "windows-1254", "hls_enabled": true, "player_accent": "#e0457b", "player_background": "#16181d", "video": m{"low_latency": false}}
+	in := m{"name": "TV", "metadata_charset": "windows-1254", "hls_enabled": true, "player_accent": "#e0457b", "player_background": "#16181d", "video": m{"low_latency": false, "realtime": true}}
 	a.do("PUT", "/stations/tv", in, 204, nil)
-	if s := get("tv"); s.Video.LowLatency || s.Name != "TV" {
+	if s := get("tv"); s.Video.LowLatency || !s.Video.Realtime || s.Name != "TV" {
 		t.Fatalf("%+v", s)
 	}
+	e.eventually("WebRTC in the live state", func() bool { l := get("tv").Live; return l != nil && l.WebRTC != nil })
 	delete(in, "video")
 	a.do("PUT", "/stations/tv", in, 204, nil)
-	if get("tv").Video.LowLatency {
+	if v := get("tv").Video; v.LowLatency || !v.Realtime {
 		t.Fatal("a missing setting was changed")
 	}
 	if v := get("tv").Video; v.KeepDays != 7 || v.RecordGB != 2 {

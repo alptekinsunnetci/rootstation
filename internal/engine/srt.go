@@ -13,9 +13,9 @@ import (
 	"rootstation.com/broadcast-server/internal/videolink"
 )
 
-// SRT runs over UDP. The engine only passes its datagrams on to the video
-// service, which speaks the protocol. What does not fit is dropped: encoders
-// send it again.
+// SRT and WebRTC run over UDP and share one port. The engine only passes their
+// datagrams on to the video service, which speaks the protocols. What does not
+// fit is dropped: encoders send it again, and browsers ask for it again.
 
 type srtPort struct {
 	e *Engine
@@ -114,20 +114,17 @@ func (p *srtPort) pass(b []byte) {
 
 func (p *srtPort) answers(c net.Conn) {
 	r := videolink.DatagramReader(c)
+	out := newUDPSender(p.u)
 	for {
 		d, err := videolink.ReadDatagram(r)
 		if err != nil {
 			break
 		}
-		// From the address that the encoder has reached; behind a proxy it is not ours.
-		var oob []byte
-		if d.Peer == d.Client {
-			oob = fromAddr(p.u, d.Server.Addr())
-		}
-		if _, _, err := p.u.WriteMsgUDPAddrPort(d.Data, oob, d.Peer); err != nil && oob != nil {
-			p.u.WriteToUDPAddrPort(d.Data, d.Peer)
+		if out.add(d); r.Buffered() == 0 {
+			out.flush()
 		}
 	}
+	out.close()
 	c.Close()
 	p.mu.Lock()
 	if p.link == c {

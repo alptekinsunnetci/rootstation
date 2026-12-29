@@ -25,12 +25,13 @@ import (
 type Server struct {
 	jobs     chan struct{}
 	pictures chan struct{}
+	sounds   chan struct{}
 	silence  time.Duration // without output an encoder is stopped
 }
 
 // NewServer allows so many streams at the same time.
 func NewServer(streams int) *Server {
-	return &Server{jobs: make(chan struct{}, max(streams, 1)), pictures: make(chan struct{}, 2), silence: 30 * time.Second}
+	return &Server{jobs: make(chan struct{}, max(streams, 1)), pictures: make(chan struct{}, 2), sounds: make(chan struct{}, 100), silence: 30 * time.Second}
 }
 
 func (s *Server) ListenAndServe(path string) error {
@@ -71,6 +72,13 @@ func (s *Server) handle(c *net.UnixConn) {
 		default:
 			err = fmt.Errorf("all %d places are taken", cap(s.jobs))
 		}
+	} else if err == nil && q.Opus {
+		select {
+		case s.sounds <- struct{}{}:
+			defer func() { <-s.sounds }()
+		default:
+			err = errors.New("busy")
+		}
 	} else if err == nil {
 		select {
 		case s.pictures <- struct{}{}:
@@ -87,6 +95,10 @@ func (s *Server) handle(c *net.UnixConn) {
 		return
 	}
 	c.SetDeadline(time.Time{})
+	if q.Opus {
+		s.run(c, rd, &q, opusArgs, 0)
+		return
+	}
 	if q.Picture > 0 {
 		c.SetDeadline(time.Now().Add(15 * time.Second))
 		s.run(c, rd, &q, pictureArgs(q.Picture), 0)
@@ -99,6 +111,10 @@ func (s *Server) handle(c *net.UnixConn) {
 
 // Every program reads only from its input, and the memory is limited.
 var common = []string{"-hide_banner", "-nostdin", "-loglevel", "error", "-protocol_whitelist", "pipe", "-max_pixels", "9000000", "-threads", "2", "-probesize", "2000000"}
+
+// opusArgs fill gaps in the sound, so that its samples tell the time.
+var opusArgs = append(append([]string{}, common...), "-analyzeduration", "0", "-fflags", "nobuffer", "-f", "flv", "-i", "pipe:0", "-map", "0:a:0", "-vn", "-af", "aresample=48000:async=1000", "-ac", "2",
+	"-c:a", "libopus", "-b:a", "128k", "-frame_duration", "20", "-f", "ogg", "-page_duration", "20000", "-flush_packets", "1", "pipe:1")
 
 func pictureArgs(width int) []string {
 	return append(append([]string{}, common...), "-f", "mp4", "-i", "pipe:0", "-an", "-frames:v", "1", "-vf", fmt.Sprintf("scale=%d:-2", width), "-q:v", "5", "-f", "mjpeg", "pipe:1")
@@ -133,7 +149,11 @@ func streamArgs(outputs []Output) []string {
 func (s *Server) run(c *net.UnixConn, rd io.Reader, q *Request, args []string, outputs int) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "sh", append([]string{"-c", `ulimit -v 6291456; exec nice -n 10 ffmpeg "$@"`, "ffmpeg"}, args...)...)
+	cmd := exec.CommandContext(ctx, "sh", append([]string{"-c", `ulimit -v 6291456; exec nice -n "$NICE" ffmpeg "$@"`, "ffmpeg"}, args...)...)
+	cmd.Env = append(os.Environ(), "NICE=10")
+	if q.Opus { // little work, but at once
+		cmd.Env = append(os.Environ(), "NICE=0")
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
@@ -148,7 +168,7 @@ func (s *Server) run(c *net.UnixConn, rd io.Reader, q *Request, args []string, o
 	cmd.Stdin = struct{ io.Reader }{rd}
 	var readers []*os.File
 	if outputs == 0 {
-		cmd.Stdout = struct{ io.Writer }{c}
+		cmd.Stdout = heard{c, func() { hung.Reset(s.silence) }}
 	}
 	for range outputs {
 		r, w, err := os.Pipe()
@@ -200,6 +220,14 @@ func (s *Server) run(c *net.UnixConn, rd io.Reader, q *Request, args []string, o
 		slog.Info("transcoder ended", "stream", q.Name, "outputs", len(q.Outputs), "seconds", int(time.Since(start).Seconds()), "err", err, "output", errOut.String())
 	}
 }
+
+// heard notes that something has come.
+type heard struct {
+	w    io.Writer
+	note func()
+}
+
+func (h heard) Write(b []byte) (int, error) { h.note(); return h.w.Write(b) }
 
 type limited struct {
 	w io.Writer

@@ -43,6 +43,7 @@ type stationStatus struct {
 	QualityProblem string `json:"quality_problem,omitempty"`
 
 	Targets []targetStatus `json:"targets,omitempty"` // other platforms
+	Instant *instantStatus `json:"webrtc,omitempty"`
 
 	Recording     bool     `json:"recording"`
 	RecordProblem *problem `json:"record_problem,omitempty"`
@@ -67,7 +68,7 @@ func (st *station) status() stationStatus {
 	for _, q := range st.ladder.ready() {
 		o.Qualities = append(o.Qualities, q.height)
 	}
-	o.Targets = st.others.states()
+	o.Targets, o.Instant = st.others.states(), st.instant.status()
 	st.ladder.mu.Lock()
 	o.QualityKbps, o.QualityProblem = st.ladder.made, st.ladder.problem
 	st.ladder.mu.Unlock()

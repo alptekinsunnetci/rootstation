@@ -60,6 +60,11 @@ type engineMount struct {
 	QualityKbps    int    `json:"quality_kbps,omitempty"`
 	QualityProblem string `json:"quality_problem,omitempty"`
 
+	WebRTC *struct {
+		Viewers int    `json:"viewers"`
+		Problem string `json:"problem,omitempty"`
+	} `json:"webrtc,omitempty"`
+
 	Line    *videoLine    `json:"line,omitempty"`    // of SRT
 	Targets []targetState `json:"targets,omitempty"` // other platforms
 

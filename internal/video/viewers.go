@@ -11,6 +11,7 @@ import (
 	"rootstation.com/broadcast-server/internal/auth"
 	"rootstation.com/broadcast-server/internal/events"
 	"rootstation.com/broadcast-server/internal/geo"
+	"rootstation.com/broadcast-server/internal/realtime"
 	"rootstation.com/broadcast-server/internal/stream"
 )
 
@@ -43,7 +44,8 @@ type viewer struct {
 	last     time.Time
 	bytes    int64
 	kicked   time.Time
-	server   string // where he watches; empty: here
+	server   string           // where he watches; empty: here
+	rtc      *realtime.Viewer // or nil
 }
 
 var (
@@ -106,6 +108,9 @@ func (s *Service) sent(v *viewer, st *station, n int64) {
 // end must be called with the table locked.
 func (s *Service) end(key string, v *viewer, reason string) {
 	delete(s.viewers.byKey, key)
+	if v.rtc != nil {
+		v.rtc.Close()
+	}
 	if s.viewers.byAddr[v.addr]--; s.viewers.byAddr[v.addr] <= 0 {
 		delete(s.viewers.byAddr, v.addr)
 	}
