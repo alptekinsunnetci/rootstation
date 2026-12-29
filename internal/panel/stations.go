@@ -95,7 +95,7 @@ func month(t time.Time) time.Time {
 func loadStations(ctx context.Context, q querier, ids []string) ([]*station, error) {
 	rows, err := q.Query(ctx, `SELECT s.id, server_id, name, description, genre, url, disabled, metadata_charset, hls_enabled, renditions,
 		max_listeners, max_mounts, max_bitrate_kbps, monthly_traffic_gb, player_accent, player_background, player_mount, logo,
-		page_enabled, page_about, page_links, source_password_hash, coalesce(t.bytes, 0)
+		page_enabled, page_about, page_links, page_no_covers, source_password_hash, coalesce(t.bytes, 0)
 		FROM stations s LEFT JOIN traffic_monthly t ON t.station_id = s.id AND t.month = $2
 		WHERE $1::text[] IS NULL OR s.id = ANY ($1) ORDER BY s.id`, ids, month(time.Now()))
 	if err != nil {
@@ -106,7 +106,7 @@ func loadStations(ctx context.Context, q querier, ids []string) ([]*station, err
 		s := &station{Mounts: []stationMount{}}
 		err := r.Scan(&s.ID, &s.ServerID, &s.Name, &s.Description, &s.Genre, &s.URL, &s.Disabled, &s.Charset, &s.HLS, &s.Renditions,
 			&s.Quotas.MaxListeners, &s.Quotas.MaxMounts, &s.Quotas.MaxBitrateKbps, &s.Quotas.MonthlyTrafficGB,
-			&s.PlayerAccent, &s.PlayerBackground, &s.PlayerMount, &s.logo, &s.Page.Enabled, &s.Page.About, &s.Page.Links, &s.passwordHash, &s.TrafficBytes)
+			&s.PlayerAccent, &s.PlayerBackground, &s.PlayerMount, &s.logo, &s.Page.Enabled, &s.Page.About, &s.Page.Links, &s.Page.NoCovers, &s.passwordHash, &s.TrafficBytes)
 		s.HasLogo = s.logo != ""
 		s.OverQuota = s.Quotas.MonthlyTrafficGB > 0 && s.TrafficBytes >= int64(s.Quotas.MonthlyTrafficGB)*1e9
 		byID[s.ID] = s
@@ -465,8 +465,8 @@ func (c *call) stationPage() error {
 		return invalid("%v", err)
 	}
 	err := c.change("station_page", func(tx pgx.Tx, s *station) (any, error) {
-		_, err := tx.Exec(c.ctx(), `UPDATE stations SET page_enabled = $2, page_about = $3, page_links = $4 WHERE id = $1`, s.ID, in.Enabled, in.About, append([]config.Link{}, in.Links...))
-		return map[string]any{"enabled": in.Enabled, "links": in.Links}, err
+		_, err := tx.Exec(c.ctx(), `UPDATE stations SET page_enabled = $2, page_about = $3, page_links = $4, page_no_covers = $5 WHERE id = $1`, s.ID, in.Enabled, in.About, append([]config.Link{}, in.Links...), in.NoCovers)
+		return map[string]any{"enabled": in.Enabled, "links": in.Links, "covers": !in.NoCovers}, err
 	})
 	if err != nil {
 		return err

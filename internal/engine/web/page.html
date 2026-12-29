@@ -21,7 +21,9 @@
 {{if .HasLogo}}<div class="glow" aria-hidden="true"><img src="/{{.Station.ID}}/logo" alt=""></div>{{end}}
 <main id="player" data-station="{{.Station.ID}}" data-name="{{.Station.Name}}" data-stream="{{.Stream}}" data-type="{{.Type}}" data-hls="{{.HLS}}"{{if .Servers}} data-servers="many"{{end}}>
   <section class="hero">
-    <div class="cover">{{if .HasLogo}}<img src="/{{.Station.ID}}/logo" alt="" width="320" height="320">{{else}}<span aria-hidden="true">{{.Initial}}</span>{{end}}</div>
+    <div class="cover flip" id="cover"{{if not .Station.Page.NoCovers}} data-turn{{end}}><div class="turn">
+      <div class="side">{{if .HasLogo}}<img src="/{{.Station.ID}}/logo" alt="" width="500" height="500">{{else}}<span aria-hidden="true">{{.Initial}}</span>{{end}}</div>
+    </div></div>
     <div class="now">
       <p class="pills"><span class="pill state" id="state" data-live="{{.T.Live}}" data-off="{{.T.Off}}" hidden></span>{{with .Station.Genre}}<span class="pill">{{.}}</span>{{end}}<span class="pill" id="listeners" data-text="{{.T.Listeners}}" hidden></span></p>
       <h1>{{.Station.Name}}</h1>
@@ -41,34 +43,33 @@
     </div>
   </section>
 
-  <div class="more">
+  <section class="card">
+    <h2>{{.T.Recent}}</h2>
+    <ol id="recent"></ol>
+    <p id="empty" class="dim">{{.T.RecentEmpty}}</p>
+  </section>
+
+  <div class="more{{if .LongAbout}} long{{end}}">
+    {{if or .Station.Description .Station.Page.About}}<section class="card">
+      <h2>{{.T.About}}</h2>
+      {{with .Station.Description}}<p>{{.}}</p>{{end}}
+      {{with .Station.Page.About}}<p class="about">{{.}}</p>{{end}}
+    </section>{{end}}
+    {{if or .Station.URL .Station.Page.Links}}<section class="card">
+      <h2>{{.T.Links}}</h2>
+      <ul class="links">
+        {{with .Station.URL}}<li><a href="{{.}}" target="_blank" rel="noopener noreferrer"><b>{{$.T.Web}}</b><span>{{host .}}</span></a></li>{{end}}
+        {{range .Station.Page.Links}}<li><a href="{{.URL}}" target="_blank" rel="noopener noreferrer"><b>{{.Label}}</b><span>{{host .URL}}</span></a></li>{{end}}
+      </ul>
+    </section>{{end}}
     <section class="card">
-      <h2>{{.T.Recent}}</h2>
-      <ol id="recent"></ol>
-      <p id="empty" class="dim">{{.T.RecentEmpty}}</p>
+      <h2>{{.T.Ways}}</h2>
+      <ul class="links">
+        <li><a href="/{{.Station.ID}}/listen.m3u"><b>{{.T.App}}</b><span>.m3u</span></a></li>
+      </ul>
+      <p class="dim direct">{{.T.Direct}}</p>
+      <code>{{.Base}}{{.Stream}}</code>
     </section>
-    <div>
-      {{if or .Station.Description .Station.Page.About}}<section class="card">
-        <h2>{{.T.About}}</h2>
-        {{with .Station.Description}}<p>{{.}}</p>{{end}}
-        {{with .Station.Page.About}}<p class="about">{{.}}</p>{{end}}
-      </section>{{end}}
-      {{if or .Station.URL .Station.Page.Links}}<section class="card">
-        <h2>{{.T.Links}}</h2>
-        <ul class="links">
-          {{with .Station.URL}}<li><a href="{{.}}" target="_blank" rel="noopener noreferrer"><b>{{$.T.Web}}</b><span>{{host .}}</span></a></li>{{end}}
-          {{range .Station.Page.Links}}<li><a href="{{.URL}}" target="_blank" rel="noopener noreferrer"><b>{{.Label}}</b><span>{{host .URL}}</span></a></li>{{end}}
-        </ul>
-      </section>{{end}}
-      <section class="card">
-        <h2>{{.T.Ways}}</h2>
-        <ul class="links">
-          <li><a href="/{{.Station.ID}}/listen.m3u"><b>{{.T.App}}</b><span>.m3u</span></a></li>
-        </ul>
-        <p class="dim">{{.T.Direct}}</p>
-        <code>{{.Base}}{{.Stream}}</code>
-      </section>
-    </div>
   </div>
 </main>
 <footer>{{.T.By}} <a href="https://rootstation.com" target="_blank" rel="noopener">rootStation Broadcast Server</a>{{with .SourceURL}} · <a href="{{.}}" target="_blank" rel="noopener">{{$.T.Source}}</a>{{end}}</footer>

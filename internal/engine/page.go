@@ -4,6 +4,7 @@ import (
 	"html/template"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"rootstation.com/broadcast-server/internal/audio"
 	"rootstation.com/broadcast-server/internal/config"
@@ -11,7 +12,8 @@ import (
 )
 
 // The public page of a station at /{station}, and the list of these pages at
-// /stations. Like the player they use no cookies and no files of others.
+// /stations. Like the player they use no cookies and no files of
+// others; song covers come from this server too, see covers.go.
 
 var pageTemplates = template.Must(template.New("").Funcs(template.FuncMap{
 	"host": func(u string) string {
@@ -84,6 +86,7 @@ func (e *Engine) stationPage(w http.ResponseWriter, r *http.Request, sc *config.
 		"HasLogo": sc.Player.Logo != "", "Accent": template.CSS(accent), "AccentLight": isLight(accent),
 		"Background": template.CSS(sc.Player.Background), "Light": isLight(sc.Player.Background), "SourceURL": e.cfg.SourceURL,
 		"Title": main.Title().Text, "Initial": initial(sc.Name),
+		"LongAbout": utf8.RuneCountInString(sc.Page.About)+strings.Count(sc.Page.About, "\n")*40 > 400,
 	})
 }
 

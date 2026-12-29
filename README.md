@@ -69,8 +69,9 @@ Details for BUTT, Mixxx, Liquidsoap, AzuraCast and rootStation: [docs/encoders.m
 **For stations and their listeners**
 
 - **A web player** for every station, ready to paste into a web site.
-- **A public page** for every station that wants one, with a large player, the last songs and links.
-- No cookies, and nothing is loaded from other companies.
+- **A public page** for every station that wants one, with a large player, covers of the songs, the last
+  songs and links.
+- No cookies, and the pages load nothing from other companies. Covers are found and passed on by your own server.
 
 **For the people who run it**
 

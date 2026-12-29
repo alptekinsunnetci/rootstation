@@ -136,7 +136,7 @@
       const d = await r.json();
       if (!root.dataset.name) status(d.online ? d.title : text.off); // the large page shows it in page.js
       document.dispatchEvent(new CustomEvent('nowplaying', { detail: d }));
-      if (d.title && 'mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: d.title, artist: d.name });
+      if (d.title && 'mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: d.title, artist: d.name, artwork: d.cover ? [{ src: d.cover }] : [] });
     } catch { /* the next round tries again */ }
   }
   refresh();

@@ -137,6 +137,8 @@ type Page struct {
 	Enabled bool   `json:"enabled,omitempty"`
 	About   string `json:"about,omitempty"` // plain text
 	Links   []Link `json:"links,omitempty"`
+	// NoCovers stops looking up covers of songs at music services.
+	NoCovers bool `json:"no_covers,omitempty"`
 }
 
 type Link struct {

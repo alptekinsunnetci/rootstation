@@ -56,6 +56,9 @@ func (e *Engine) routePlayer(w *recorder, r *http.Request) bool {
 			main = m
 		}
 	}
+	if page == "cover" && (!sc.Page.Enabled || sc.Page.NoCovers || !r.URL.Query().Has("k")) { // may also be the name of a mount
+		return false
+	}
 	if !sc.Page.Enabled && (page == "page" || page == "listen.m3u" || page == "manifest.webmanifest") {
 		return false
 	}
@@ -64,6 +67,8 @@ func (e *Engine) routePlayer(w *recorder, r *http.Request) bool {
 	switch page {
 	case "logo":
 		e.serveLogo(w, r, sc.Player.Logo)
+	case "cover":
+		e.serveCover(w, r)
 	case "nowplaying.json":
 		h.Set("Cache-Control", "public, max-age=5")
 		type np struct {
@@ -82,6 +87,7 @@ func (e *Engine) routePlayer(w *recorder, r *http.Request) bool {
 			// Only when the station has a public page.
 			Since  *time.Time   `json:"since,omitempty"`
 			Recent []playedSong `json:"recent,omitempty"`
+			Cover  string       `json:"cover,omitempty"` // of the current song, on this server
 		}
 		s, p := e.mountStatus(main), main.Program()
 		out := np{Station: station, Name: sc.Name, Online: s.State != "idle", Live: s.State == "live", Playing: p != nil && p.Ring.Quiet() < 3*time.Second, Title: s.Title,
@@ -100,6 +106,11 @@ func (e *Engine) routePlayer(w *recorder, r *http.Request) bool {
 			}
 			out.Recent = main.recent
 			main.mu.Unlock()
+			if out.Live && !sc.Page.NoCovers {
+				if k := e.covers.lookup(out.Title); k != "" {
+					out.Cover = "/" + station + "/cover?k=" + k
+				}
+			}
 		}
 		writeJSON(w, http.StatusOK, out)
 	case "page":
@@ -130,7 +141,7 @@ func (e *Engine) routePlayer(w *recorder, r *http.Request) bool {
 	return true
 }
 
-var stationFiles = []string{"player", "logo", "nowplaying.json", "listen.m3u", "manifest.webmanifest"}
+var stationFiles = []string{"player", "logo", "cover", "nowplaying.json", "listen.m3u", "manifest.webmanifest"}
 
 // playerPolicy lets a page load audio from this server and its edges, and
 // nothing else. It returns the edges.
@@ -167,7 +178,7 @@ func (e *Engine) serveLogo(w *recorder, r *http.Request, rel string) {
 	head := make([]byte, 512)
 	n, _ := io.ReadFull(f, head)
 	ct := http.DetectContentType(head[:n])
-	if ct != "image/png" && ct != "image/jpeg" && ct != "image/webp" { // never SVG or HTML
+	if !isPicture(ct) {
 		http.Error(w, "no logo", http.StatusNotFound)
 		return
 	}

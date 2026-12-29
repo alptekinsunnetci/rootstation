@@ -59,6 +59,7 @@ type Engine struct {
 	geo         *geo.Reader
 	metrics     counters
 	hls         hlsSessions
+	covers      *covers
 	panel       http.Handler
 	certs       *certManager // nil when no TLS port is configured
 
@@ -155,7 +156,7 @@ func New(cfg *config.Engine) (*Engine, error) {
 	}
 	os.MkdirAll(cfg.FallbackDir, 0o750) // fails where the panel owns it and the engine may only read
 	e := &Engine{cfg: cfg, started: time.Now(), verifier: auth.NewVerifier(), requestTime: requestTime,
-		stations: map[string]*station{}, ips: map[netip.Prefix]int{}, stop: make(chan struct{})}
+		stations: map[string]*station{}, ips: map[netip.Prefix]int{}, stop: make(chan struct{}), covers: newCovers()}
 	empty := &config.Snapshot{}
 	if err := empty.Validate(); err != nil {
 		return nil, err
@@ -433,6 +434,7 @@ func (e *Engine) Start() error {
 	}
 	go e.expireHLS()
 	go e.recordStats()
+	go e.covers.run(e.stop)
 	if e.cfg.Internal != "" {
 		host, _, err := net.SplitHostPort(e.cfg.Internal)
 		if ip, perr := netip.ParseAddr(host); err != nil || perr != nil && host != "localhost" || perr == nil && !ip.IsLoopback() {

@@ -674,6 +674,9 @@ export const tr: Record<string, string> = {
   'Not in a backup: the IP addresses of the access log, which must not outlive their retention time, and the key of the 5651 archive. Keep the file secrets/archive_key in another safe place.': 'Yedekte olmayanlar: saklama süresini aşmaması gereken erişim kaydındaki IP adresleri ve 5651 arşivinin anahtarı. secrets/archive_key dosyasını başka bir güvenli yerde sakla.',
   'Public page': 'Herkese açık sayfa',
   'Everyone can open the page': 'Sayfayı herkes açabilir',
+  'Show covers of the songs': 'Şarkıların kapağını göster',
+  'The logo and the cover take turns. Your server sends the song titles to Deezer and Apple to find the covers; nothing about your listeners is sent.':
+    'Logo ile kapak sırayla görünür. Sunucun, kapağı bulmak için şarkı adını Deezer ve Apple’a gönderir; dinleyicilerinle ilgili hiçbir bilgi gitmez.',
   'With a large player, the current song, the last songs and your links.': 'Büyük oynatıcı, çalan şarkı, son çalanlar ve bağlantıların görünür.',
   'About the station': 'İstasyon hakkında',
   'Plain text. An empty line begins a new paragraph.': 'Düz metin. Boş satır yeni paragraf başlatır.',

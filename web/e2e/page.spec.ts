@@ -40,6 +40,7 @@ test('a public station page', async ({ page, browser }) => {
 
   await page.getByRole('link', { name: 'Herkese açık sayfa' }).click()
   await page.getByText('Sayfayı herkes açabilir').click()
+  await expect(page.getByLabel('Şarkıların kapağını göster')).toBeChecked()
   await page.getByLabel('İstasyon hakkında').fill('1998’den beri yayındayız.\n\n<script>alert(1)</script> burada yalnızca metindir.')
   await page.getByRole('button', { name: 'Bağlantı ekle' }).click()
   await page.getByLabel('1. bağlantının adı').fill('Instagram')
@@ -69,7 +70,15 @@ test('a public station page', async ({ page, browser }) => {
       const ctx = await browser.newContext({ storageState: undefined, locale: 'tr-TR', colorScheme: look, viewport: { width: 1280, height: 900 } })
       const p = await ctx.newPage()
       const bad = watch(p)
+      // The cover services are not part of this test.
+      await p.route('**/nowplaying.json', async (route) => {
+        const r = await route.fetch()
+        await route.fulfill({ response: r, json: { ...(await r.json()), cover: `/${id}/cover?k=test` } })
+      })
+      await p.route('**/cover?k=test', (route) => route.fulfill({ contentType: 'image/png', body: picture(64) }))
       await p.goto(url)
+      await expect(p.locator('.turn.back .side').nth(1).locator('img')).toHaveAttribute('src', /cover/, { timeout: 8000 }) // the logo and the cover take turns
+      await expect(p.locator('.turn:not(.back) .side').first().locator('img')).toHaveAttribute('src', /logo$/, { timeout: 8000 })
       await expect(p.getByRole('heading', { name: 'Radyo Gökkuşağı' })).toBeVisible()
       await expect(p.locator('#title')).toHaveAttribute('data-now', 'Barış Manço - Gülpembe')
       await expect(p.locator('#recent')).toContainText('Firuze')

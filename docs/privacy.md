@@ -38,6 +38,9 @@ Keep in mind:
 - City data of GeoLite is only approximate.
 - The standard logs of the containers contain technical messages. They are limited to 30 MB for each container.
 - A public station page shows the current song and the last songs, and the number of listeners unless you hide it. Nothing about single listeners.
+- For such a page your server sends artist and title of the current song to Deezer and, if nothing is found there, to
+  Apple's iTunes search. They see the address of your server, never that of a listener. Switch it off under **Public
+  page → Show covers of the songs**. Whether you may show the covers depends on the terms of these services.
 - Backups contain the sessions and totals, but not the access log. Do not keep them longer than the data itself.
 
 ## Who sees what

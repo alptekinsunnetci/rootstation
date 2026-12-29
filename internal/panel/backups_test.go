@@ -165,6 +165,15 @@ func TestStationPage(t *testing.T) {
 		return r.StatusCode, string(b)
 	}
 	e.eventually("page online", func() bool { c, b := page(); return c == 200 && strings.Contains(b, "Merhaba") })
+	covers := func() bool { _, b := page(); return strings.Contains(b, "data-turn") }
+	if !covers() {
+		t.Error("covers are on by default")
+	}
+	a.do("PUT", "/stations/radyo1/page", m{"enabled": true, "no_covers": true}, 204, nil)
+	e.eventually("covers off", func() bool { return !covers() })
+	if a.do("GET", "/stations/radyo1", nil, 200, &s); !s.Page.NoCovers {
+		t.Errorf("%+v", s.Page)
+	}
 	a.do("PUT", "/stations/radyo1/page", m{"enabled": false}, 204, nil)
 	e.eventually("page gone", func() bool { c, _ := page(); return c == 404 })
 }

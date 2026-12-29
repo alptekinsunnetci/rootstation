@@ -71,8 +71,8 @@ BUTT, Mixxx, Liquidsoap, AzuraCast ve rootStation için ayrıntılar: [docs/enco
 **İstasyonlar ve dinleyicileri için**
 
 - **Web player:** Her istasyona verilir, siteye yapıştırılmaya hazırdır.
-- **Herkese açık sayfa:** İsteyen istasyona verilir; büyük oynatıcı, son çalanlar ve bağlantılar bulunur.
-- Çerez kullanılmaz, başka şirketlerden hiçbir şey yüklenmez.
+- **Herkese açık sayfa:** İsteyen istasyona verilir; büyük oynatıcı, şarkı kapakları, son çalanlar ve bağlantılar bulunur.
+- Çerez kullanılmaz, sayfalar başka şirketlerden hiçbir şey yüklemez. Kapakları kendi sunucun bulur ve iletir.
 
 **İşletenler için**
 

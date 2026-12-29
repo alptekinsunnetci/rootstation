@@ -60,7 +60,7 @@ export interface Station {
   has_logo: boolean
   traffic_bytes_month: number
   over_quota: boolean
-  page: { enabled: boolean; about: string; links: { label: string; url: string }[] | null }
+  page: { enabled: boolean; about: string; links: { label: string; url: string }[] | null; no_covers?: boolean }
   mounts: Mount[]
   backup_file: {
     name: string

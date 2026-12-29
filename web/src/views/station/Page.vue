@@ -9,11 +9,11 @@ import { useAction } from '../../ui'
 
 const props = defineProps<{ s: Station }>()
 const emit = defineEmits<{ changed: [] }>()
-const f = reactive({ enabled: props.s.page.enabled, about: props.s.page.about, links: (props.s.page.links ?? []).map((l) => ({ ...l })) })
+const f = reactive({ enabled: props.s.page.enabled, covers: !props.s.page.no_covers, about: props.s.page.about, links: (props.s.page.links ?? []).map((l) => ({ ...l })) })
 const base = computed(() => props.s.connection?.public_url || `http://${props.s.connection?.host || location.hostname}:${props.s.connection?.port}`)
 const address = computed(() => `${base.value}/${props.s.id}`)
 const { busy, error, run } = useAction()
-const save = async () => (await run(() => api('PUT', `/stations/${props.s.id}/page`, f), t('Saved'))) && emit('changed')
+const save = async () => (await run(() => api('PUT', `/stations/${props.s.id}/page`, { enabled: f.enabled, about: f.about, links: f.links, no_covers: !f.covers }), t('Saved'))) && emit('changed')
 </script>
 
 <template>
@@ -22,6 +22,9 @@ const save = async () => (await run(() => api('PUT', `/stations/${props.s.id}/pa
       <h2>{{ t('Public page') }}</h2>
       <label class="check switch"
         ><input v-model="f.enabled" type="checkbox" /><span>{{ t('Everyone can open the page') }}<br /><small>{{ t('With a large player, the current song, the last songs and your links.') }}</small></span></label
+      >
+      <label class="check switch"
+        ><input v-model="f.covers" type="checkbox" /><span>{{ t('Show covers of the songs') }}<br /><small>{{ t('The logo and the cover take turns. Your server sends the song titles to Deezer and Apple to find the covers; nothing about your listeners is sent.') }}</small></span></label
       >
       <label class="field">{{ t('About the station') }}<textarea v-model="f.about" rows="7" maxlength="4000"></textarea><small>{{ t('Plain text. An empty line begins a new paragraph.') }}</small></label>
       <fieldset class="stack">

@@ -49,6 +49,8 @@ and keys are not written to it, nor to the logs of the containers.
 
 **Player and station page.** Load nothing from other companies, set no cookies and have a strict content security policy. Texts and links of station owners are shown as text; links lead to web addresses only.
 
+**Song covers.** The server, not the listener's browser, asks Deezer and then Apple's iTunes search for the cover of the song on air. It accepts pictures only from their two picture hosts over HTTPS, only JPEG, PNG and WebP up to 600 KB, and keeps at most 32 MB in memory. The switch is on the page "Public page" of the station.
+
 ## What it does not protect against
 
 - Somebody with root rights on the server can read and change everything, including the 5651 archive before the

@@ -67,7 +67,7 @@ api PUT /stations/radio1/admin '{"disabled":true,"renditions":[],"quotas":{"max_
 | `GET /stations/{id}` | owner | Settings, mounts, live state (`mounts[].live`) and address for encoders |
 | `PUT /stations/{id}` | owner | `name`, `description`, `genre`, `url`, `metadata_charset`, `hls_enabled`, `player_accent`, `player_background`, `player_mount` |
 | `PUT /stations/{id}/admin` | admin | `disabled`, `renditions` (extra HLS bit rates: up to three of 48, 64, 96, 128, 192), `quotas` |
-| `PUT /stations/{id}/page` | owner | The public page: `enabled`, `about` (plain text), `links` (up to 12 with `label` and `url`) |
+| `PUT /stations/{id}/page` | owner | The public page: `enabled`, `about` (plain text), `links` (up to 12 with `label` and `url`), `no_covers` (do not look up covers of the songs) |
 | `DELETE /stations/{id}` | admin | The id cannot be used again, so that a new station does not inherit old statistics |
 | `POST /stations/{id}/password` | owner | New source password; the old one stops working at once |
 | `GET /stations/{id}/profile?mount=live` | owner | [Connection profile](encoders.md#connection-profile) |
@@ -133,7 +133,7 @@ These need no key.
 | `…/radio1/listen.m3u` | Playlist file for programs, if the page is on |
 | `…/stations` | List of the public pages, if the administrator has switched it on |
 | `…/radio1/logo` | Logo |
-| `…/radio1/nowplaying.json` | `station`, `name`, `online`, `live`, `playing`, `title`, `codec`, `bitrate_kbps`, `stream`, `hls`, `listeners` (unless hidden); with a public page also `since` and `recent`, the last songs |
+| `…/radio1/nowplaying.json` | `station`, `name`, `online`, `live`, `playing`, `title`, `codec`, `bitrate_kbps`, `stream`, `hls`, `listeners` (unless hidden); with a public page also `since`, `recent`, the last songs, and `cover`, the address of the current song's cover once it is found |
 | `…/status-json.xsl` | All mounts in the format of Icecast 2.4, unless switched off |
 | `…/admin/metadata?mount=…&mode=updinfo&song=…` | Sets the title, with the source password |
 
