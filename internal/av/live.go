@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -12,7 +13,8 @@ import (
 const (
 	segmentMin   = 2 * Clock         // a segment ends at the first key frame after this
 	segmentMax   = 20 * Clock        // without a key frame the stream is not usable
-	partTarget   = Clock / 2         // low latency: parts of a segment
+	partTarget   = Clock / 2         // low latency: parts of a segment, about
+	partMin      = Clock / 4         // hls.js takes a segment for complete when less than 0.2 s is missing, and then waits for the next one
 	listedTime   = 24 * Clock        // at least this much is in the playlist
 	listedMin    = 6                 // and this many segments
 	keptMore     = 4                 // still served to players with an older playlist
@@ -133,8 +135,9 @@ type Live struct {
 	nextSound         int64 // in samples
 	keyAt             int64
 	keyEvery          int64
-	joined            cut  // of the current segment, in another quality
-	broken            bool // the next segment does not continue the last one
+	keyGaps           [4]int64 // the last ones; encoders put more key frames between the regular ones when the scene changes
+	joined            cut      // of the current segment, in another quality
+	broken            bool     // the next segment does not continue the last one
 	breaks            int
 
 	pictures int
@@ -199,6 +202,7 @@ func (l *Live) begin(p *Packet, v *Video, a *Audio, now time.Time) {
 	}
 	l.video, l.audio = run{id: videoTrack}, run{id: audioTrack}
 	l.held, l.lastDur, l.partDur, l.nextSound, l.keyAt, l.keyEvery = nil, Clock/30, 0, -1, p.DTS, 0
+	l.keyGaps = [4]int64{}
 	if len(l.segs) == 0 {
 		l.target, l.longest = 2, partTarget
 	}
@@ -299,10 +303,13 @@ func (l *Live) picture(p *Packet) error {
 			l.mu.Lock()
 			l.keyEvery = d
 			l.mu.Unlock()
+			copy(l.keyGaps[1:], l.keyGaps[:])
+			l.keyGaps[0] = d
 		}
 		l.keyAt = p.DTS
 	}
-	split := p.Key && p.DTS-l.cur.from >= segmentMin
+	in := p.DTS - l.cur.from
+	split := p.Key && in >= segmentMin && (l.partDur >= partMin || in > 3*segmentMin)
 	var c cut
 	if l.Main != nil {
 		split = false
@@ -322,12 +329,33 @@ func (l *Live) picture(p *Packet) error {
 		l.mu.Unlock()
 	case p.DTS-l.cur.from > segmentMax || l.cur.Size > maxSegBytes:
 		return ErrKeyframes
-	case len(l.video.samples) > 0 && l.partDur+l.lastDur > partTarget || len(l.video.samples) >= maxPartItems:
+	case len(l.video.samples) > 0 && l.partDur >= l.partLen(in)-l.lastDur/2 || len(l.video.samples) >= maxPartItems:
 		l.flush()
 	}
 	l.held = p
 	l.end = at + l.lastDur
 	return nil
+}
+
+// partLen is how long the current part should be, so that the parts fill the
+// segment evenly. in is the time since the segment began.
+func (l *Live) partLen(in int64) int64 {
+	end := int64(segmentMin) // where the next segment is expected
+	if every := slices.Max(l.keyGaps[:]); every > 0 {
+		end = l.keyAt - l.cur.from
+		for end < segmentMin || end <= in {
+			end += every
+		}
+	}
+	left := end - (in - l.partDur)
+	if left <= 0 {
+		return partTarget
+	}
+	n := max((left+partTarget/2)/partTarget, 1)
+	if left/n > partTarget*6/5 {
+		n++
+	}
+	return left / n
 }
 
 func (l *Live) commit(p *Packet, dur int64) {

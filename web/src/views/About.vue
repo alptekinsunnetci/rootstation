@@ -10,7 +10,10 @@ const { error, run } = useAction()
 onMounted(() => run(async () => (s.value = await get('/setup'))))
 
 const features = computed(() => [
-  t('Takes MP3, AAC, Ogg Vorbis, Opus and FLAC from any program that can connect to Icecast 2, and passes the sound on without encoding it again.'),
+  t('Each station is either radio or video. A fault in the video part does not interrupt the radio streams.'),
+  t('Radio: takes MP3, AAC, Ogg Vorbis, Opus and FLAC from any program that can connect to Icecast 2, and passes the sound on without encoding it again.'),
+  t('Video: takes H.264 and AAC from OBS Studio and similar programs by RTMP, RTMPS or SRT, and plays by HLS or, almost without delay, by WebRTC.'),
+  t('Video broadcasts can be recorded, offered in several qualities and sent on to platforms such as YouTube and Twitch.'),
   t('Listeners get an Icecast-compatible stream or HLS, and every station has a ready-made player and, if you like, a public page.'),
   t('When an encoder drops out, a backup stream or file takes over; the listeners stay connected.'),
   t('Certificates for HTTPS are obtained and renewed automatically.'),
@@ -35,7 +38,7 @@ const parts = computed(() => [
   ['rsc.io/qr', t('QR code for two-factor sign-in'), 'BSD 3-Clause'],
 ])
 const programs = computed(() => [
-  ['FFmpeg', t('Converts backup files and makes extra HLS qualities'), 'GPL 3+'],
+  ['FFmpeg', t('Converts backup files, makes extra qualities of radio and video, and the sound for WebRTC'), 'GPL 3+'],
   ['PostgreSQL', t('Database for stations, users and settings'), 'PostgreSQL License'],
   ['ClickHouse', t('Database for the statistics'), 'Apache 2.0'],
 ])
@@ -51,7 +54,7 @@ const programs = computed(() => [
       <div>
         <h2>rootStation Broadcast Server</h2>
         <p v-if="s?.version" class="muted">{{ t('Version {0}', s.version) }}</p>
-        <p>{{ t('Streaming server for internet radio. It runs many stations on one server and brings its own web panel.') }}</p>
+        <p>{{ t('Streaming server for radio and live video. It runs many stations on one server and brings its own web panel.') }}</p>
         <ul>
           <li v-for="f in features" :key="f">{{ f }}</li>
         </ul>

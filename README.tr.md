@@ -4,10 +4,10 @@
 
 # rootStation Broadcast Server
 
-**Tek sunucuda yüzlerce radyo istasyonu; sana ve her istasyon sahibine bir web paneli.**
+**Kendi sunucunda radyo ve canlı video; sana ve her istasyon sahibine bir web paneli.**
 
-Icecast veya SHOUTcast’in yerine geçer. Yayın programların eskisi gibi bağlanır,
-yayıncı düşse bile dinleyicilerin bağlantısı kopmaz.
+Radyoda Icecast veya SHOUTcast’in yerine geçer: Yayın programların eskisi gibi bağlanır, yayıncı düşse bile
+dinleyicilerin bağlantısı kopmaz. Videoda OBS Studio’nun yayınını alır ve her tarayıcıya ulaştırır.
 
 [![CI](https://github.com/alptekinsunnetci/rootstation/actions/workflows/ci.yml/badge.svg)](https://github.com/alptekinsunnetci/rootstation/actions/workflows/ci.yml)
 [![Lisans: ücretsiz kullanım](https://img.shields.io/badge/lisans-ücretsiz_kullanım-c92a5b)](#lisans)
@@ -56,9 +56,12 @@ Sonra panelde istasyonu ekle ve yayın programına şunları gir:
 
 BUTT, Mixxx, Liquidsoap, AzuraCast ve rootStation için ayrıntılar: [docs/encoders.md](docs/encoders.md)
 
+**Video için** istasyonu eklerken *Video* seç. OBS Studio’da sunucu olarak `rtmps://yayin.site.com:443/live`, yayın anahtarı olarak
+**Bağlantı** sayfasındaki anahtarı gir. Görüntü ve ses ayarları: [docs/video.md](docs/video.md) (İngilizce)
+
 ## Özellikler
 
-**Yayında**
+**Radyo**
 
 - **Ses geldiği gibi dağıtılır**, yeniden kodlanmaz: MP3, AAC, Ogg Vorbis, Opus ve FLAC.
 - **Yayıncı düşünce yayın bitmez.** Kısa bir bekletmenin ardından yedek yayın, sonra yedek dosya girer; yayıncı dönünce
@@ -118,19 +121,22 @@ Görüntülerdeki istasyonlar, şarkılar ve sayılar uydurmadır.
 
 ```mermaid
 flowchart LR
-    enc["Yayın programları<br>BUTT, Mixxx, Liquidsoap …"] -->|Icecast 2| engine
-    engine["<b>Motor</b><br>akış, HLS, HTTPS, player"] -->|akış veya HLS| lis["Dinleyiciler"]
+    enc["Radyo yayın programları<br>BUTT, Mixxx, Liquidsoap …"] -->|Icecast 2| engine
+    cam["Video yayın programları<br>OBS Studio …"] -->|RTMP, SRT| engine
+    engine["<b>Motor</b><br>akış, HLS, HTTPS, player"] -->|akış, HLS, WebRTC| lis["Dinleyiciler<br>ve izleyiciler"]
     engine -.-> edge["Kenar sunucular<br>(isteğe bağlı)"] -.-> lis
     you["Yöneticiler ve<br>istasyon sahipleri"] -->|HTTPS| engine
     engine <-->|soket| panel["<b>Panel</b><br>web arayüzü ve API"]
     engine <--> media["<b>Medya</b><br>ffmpeg"]
+    engine <--> video["<b>Video</b><br>yanında ffmpeg ile"]
+    video -.-> other["YouTube, Twitch …<br>(isteğe bağlı)"]
     panel --> pg[("PostgreSQL<br>ayarlar")]
     panel --> ch[("ClickHouse<br>istatistik")]
     backup["<b>Yedek</b>"] --> pg & ch
     backup -.-> s3[("S3 deposu<br>(isteğe bağlı)")]
 ```
 
-Motor, Go ile sıfırdan yazılmış tek bir programdır. Panel veya veritabanı dursa da yayınları sürdürür; istatistikler
+Motor ve video servisi, Go ile sıfırdan yazılmış programlardır. Panel veya veritabanı dursa da motor yayınları sürdürür; istatistikler
 alınana kadar kendi diskinde bekler. Her parça kendi kapsayıcısında, root yetkisi olmadan ve salt okunur dosya sistemiyle
 çalışır. Hiçbir kapsayıcının Docker’a erişimi yoktur.
 
@@ -148,6 +154,15 @@ ağ hattını değil, yazılımı gösterir.
 
 Yöntem ve kendi sunucunu ölçme: [docs/operations.md](docs/operations.md#load-test) (İngilizce)
 
+Videoda sınırı sunucunun hattı belirler: Her izleyici yayının bit hızı kadar bant genişliği ister.
+[Kaç izleyici](docs/video.md#how-many-viewers) (İngilizce)
+
+| Video, aynı bilgisayardaki Chrome’da gecikme, anahtar kare aralığı 2 saniye | |
+|---|---|
+| WebRTC | 0,2–0,5 sn |
+| Düşük gecikmeli HLS | 1,7–1,8 sn |
+| HLS | 3,3–3,7 sn |
+
 ## Neler denendi
 
 Yazılım yenidir. Önce mevcut sunucunun yanında dene.
@@ -161,9 +176,12 @@ Yazılım yenidir. Önce mevcut sunucunun yanında dene.
 | Chrome’da Ogg Vorbis, Opus, FLAC ve Ogg içinde FLAC; Firefox ve WebKit’te Opus ve FLAC | çalışıyor |
 | Şifreli yedeğin bir S3 deposuna (versitygw) gönderilmesi ve yeni bir kuruluma geri yüklenmesi | içerik aynı |
 | Tarayıcı dinlerken kenar sunucunun durması | başka sunucuya geçiyor |
+| ffmpeg ile RTMP, RTMPS ve SRT üzerinden video; Chrome’da HLS ve WebRTC, Firefox’ta HLS | çalışıyor |
+| Videonun kaydı ve sonradan izlenmesi, küçük kaliteler, yedek görüntü, ikinci bir RTMP sunucusuna iletme | çalışıyor |
 
 **Henüz denenmedi:** yayın programı olarak rootStation Studio, ticari S3 sağlayıcıları, çok büyük yedekler,
-arm64 donanım (imajlar öykünücüde açılıyor), farklı veri merkezlerindeki sunucular. Deneyenlerin bildirimi işe yarar.
+arm64 donanım (imajlar öykünücüde açılıyor), farklı veri merkezlerindeki sunucular. Videoda: OBS Studio’nun kendisi, iPhone
+ve Safari, gerçek YouTube, Twitch ve Facebook, Firefox’ta ve internet üzerinden WebRTC. Deneyenlerin bildirimi işe yarar.
 
 ## Belgeler
 

@@ -17,8 +17,10 @@ for (const low of [true, false]) {
       await expect.poll(async () => (await v()).at, { timeout: 20_000 }).toBeGreaterThan(0)
       expect((await v()).w).toBe(640)
       await page.waitForTimeout(8000) // the player settles
+      await page.evaluate(() => document.querySelector('video')!.addEventListener('waiting', () => ((window as any).stops = ((window as any).stops ?? 0) + 1)))
       const [a, from] = [(await v()).at, Date.now()]
-      await page.waitForTimeout(12_000)
+      await page.waitForTimeout(25_000)
+      expect(await page.evaluate(() => (window as any).stops ?? 0), 'stops').toBe(0)
       const played = (await v()).at - a
       const passed = (Date.now() - from) / 1000
       expect(passed - played, 'plays without a gap').toBeLessThan(1)

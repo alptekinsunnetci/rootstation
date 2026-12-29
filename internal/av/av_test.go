@@ -232,8 +232,8 @@ func TestLiveFFmpeg(t *testing.T) {
 			t.Errorf("segment of %d ticks with %d parts", s.Dur, len(s.Parts))
 		}
 		for _, p := range s.Parts {
-			if p.Dur > partTarget {
-				t.Error("a part is longer than announced:", p.Dur)
+			if p.Dur > l.longest || p.Dur < partMin {
+				t.Error("a part is longer than announced, or too short:", p.Dur)
 			}
 		}
 	}
@@ -429,6 +429,40 @@ func TestManyBreaks(t *testing.T) {
 	}{{last + 3, 0}, {last, 100}, {last + 1, 6}} {
 		if l.Wait(make(chan struct{}), x.seq, x.part) {
 			t.Error(x)
+		}
+	}
+}
+
+// Players stop for a moment at a very short part at the end of a segment.
+func TestPartsAreEven(t *testing.T) {
+	v := &Video{SPS: []byte{0x67, 0x42, 0, 31, 1, 2}, PPS: []byte{0x68, 1, 2}, Width: 640, Height: 360, SARWidth: 1, SARHeight: 1, Profile: 0x42, Level: 31}
+	for _, x := range []struct {
+		fps float64
+		key []int // pictures from one key frame to the next, over and over
+	}{{30, []int{60}}, {25, []int{50}}, {50, []int{100}}, {60, []int{120}}, {30000.0 / 1001, []int{60}}, {24, []int{48}}, {30, []int{30}}, {30, []int{75}}, {30, []int{100}},
+		{25, []int{250}}, {15, []int{30}}, {30, []int{60, 61}}, {30, []int{60, 60, 37, 60, 60, 60, 12, 60}}, {30, []int{60, 7, 60, 60, 60, 51, 60, 60, 60}}, {25, []int{50, 50, 9, 14, 50, 50, 50, 50}}, {5, []int{10}}} {
+		l := NewLive()
+		n, shortest, longest := 0, int64(Clock), int64(0)
+		segs := 0
+		l.Finished = func(s *Segment) {
+			if segs++; segs < 4 { // the distance of the key frames is not known at first
+				return
+			}
+			for _, p := range s.Parts {
+				shortest, longest = min(shortest, p.Dur), max(longest, p.Dur)
+			}
+		}
+		for k := range 60 {
+			for i := range x.key[k%len(x.key)] {
+				at := int64(float64(n)*1000/x.fps) * Clock / 1000 // RTMP counts milliseconds
+				n++
+				if err := l.Write(&Packet{Video: true, Key: i == 0, DTS: at, PTS: at, Data: []byte{0, 0, 0, 1, 0x65}}, v, nil, time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if segs < 10 || shortest < partMin || longest > Clock*7/10 || longest > l.longest || l.target > 11 {
+			t.Errorf("%.2f pictures per second, key frames after %v: %d segments, parts from %.3f to %.3f s, announced %.3f s, segments of %d s", x.fps, x.key, segs, float64(shortest)/Clock, float64(longest)/Clock, float64(l.longest)/Clock, l.target)
 		}
 	}
 }

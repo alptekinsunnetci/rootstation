@@ -88,9 +88,9 @@ Each [release](https://github.com/alptekinsunnetci/rootstation/releases) comes w
 server then downloads them instead of building, which is faster and needs less memory:
 
 ```sh
-git clone --branch v1.2.0 https://github.com/alptekinsunnetci/rootstation.git /opt/rootstation
+git clone --branch v1.3.0 https://github.com/alptekinsunnetci/rootstation.git /opt/rootstation
 cd /opt/rootstation
-IMAGE_PREFIX=ghcr.io/alptekinsunnetci/rootstation- VERSION=1.2.0 ./install.sh
+IMAGE_PREFIX=ghcr.io/alptekinsunnetci/rootstation- VERSION=1.3.0 ./install.sh
 ```
 
 The script writes both values to `.env`. For an existing installation add them there yourself and run `./update.sh`.
