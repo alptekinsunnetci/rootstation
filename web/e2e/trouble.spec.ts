@@ -41,9 +41,10 @@ test('a late answer does not replace a newer one', async ({ page }) => {
   const period = page.getByLabel('Dönem').first()
   await period.selectOption({ label: '30 gün' })
   await period.selectOption({ label: '6 saat' })
-  await expect(page.locator('.chart svg')).toBeVisible()
+  const chart = page.locator('section', { hasText: 'Zaman içinde dinleyici' }).locator('.chart')
+  await expect(chart.locator('svg')).toBeVisible()
   await page.waitForTimeout(3000)
-  await expect(page.locator('.chart')).not.toContainText('7.000')
+  await expect(chart).not.toContainText('7.000')
 })
 
 test('a page whose file is gone after an update is loaded anew', async ({ page }) => {

@@ -238,9 +238,10 @@ func TestNoBackupGivesUp(t *testing.T) {
 	stop()
 	at := time.Now()
 	<-p.Done
-	if d := time.Since(at); d < 500*time.Millisecond || p.Reason() != EndSourceLost || m.State() != Idle {
+	if d := time.Since(at); d < 500*time.Millisecond || p.Reason() != EndSourceLost {
 		t.Fatalf("after %v reason %q", d, p.Reason())
 	}
+	waitState(t, m, Idle) // follows a moment after the listeners are told
 }
 
 func TestStalledSourceTriggersHoldAndCanResume(t *testing.T) {
