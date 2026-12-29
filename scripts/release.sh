@@ -26,6 +26,7 @@ docker buildx inspect $builder >/dev/null 2>&1 || docker buildx create --name $b
 for t in $targets; do
 	docker buildx build --builder $builder --platform linux/amd64,linux/arm64 --target "$t" --build-arg VERSION="$2" \
 		--sbom=true --provenance=mode=max --label org.opencontainers.image.licenses=LicenseRef-rootStation-Community-1.0 --label org.opencontainers.image.version="$2" \
+		--label org.opencontainers.image.source=https://github.com/alptekinsunnetci/rootstation \
 		-t "$1$t:$2" --push .
 done
 echo "Published. Servers use these images with IMAGE_PREFIX=$1 and VERSION=$2 in .env."

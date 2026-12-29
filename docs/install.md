@@ -82,24 +82,29 @@ small service that takes the public ports and passes the addresses on. Build it 
 
 ## Ready-made images
 
-If you, or somebody you trust, has published images with `scripts/release.sh`, add two lines to `.env`:
+Each [release](https://github.com/alptekinsunnetci/rootstation/releases) comes with images for amd64 and arm64. The
+server then downloads them instead of building, which is faster and needs less memory:
 
-```
-IMAGE_PREFIX=ghcr.io/your-name/rootstation-
-VERSION=1.0.0
+```sh
+git clone --branch v1.0.0 https://github.com/alptekinsunnetci/rootstation.git /opt/rootstation
+cd /opt/rootstation
+IMAGE_PREFIX=ghcr.io/alptekinsunnetci/rootstation- VERSION=1.0.0 ./install.sh
 ```
 
-The server then downloads them instead of building.
+The script writes both values to `.env`. For an existing installation add them there yourself and run `./update.sh`.
 
 ## Update
 
 Make a [backup](operations.md#backup) and wait until it is complete. Then run this in the folder of the software;
-`.env`, `secrets/` and `backups/` are not part of it. With ready-made images also change `VERSION` in `.env`.
+`.env`, `secrets/` and `backups/` are not part of it.
 
 ```sh
 git pull
 ./update.sh
 ```
+
+With ready-made images take the files of the same release instead of `git pull`, for example
+`git fetch --tags && git checkout v1.1.0`, and change `VERSION` in `.env` before `./update.sh`.
 
 Panel, databases and the other services are replaced at once. That does not interrupt the streams.
 Replacing the engine disconnects everybody for a few seconds. Choose the time in the panel under

@@ -4,6 +4,7 @@
 #   STREAM_DOMAIN=yayin.example.com PANEL_DOMAIN=panel.example.com ACME_EMAIL=... TURKISH_HOST=1 ./install.sh -y
 # An additional server for listeners, see docs/cluster.md:
 #   SERVER_ID=edge1 CLUSTER_ADDRESS=edge1.example.com:8444 ./install.sh edge -y
+# With IMAGE_PREFIX and VERSION it downloads ready-made images, see docs/install.md.
 # Running it again keeps all existing values and updates the containers.
 set -eu
 cd "$(dirname "$0")"
@@ -40,6 +41,13 @@ ask() { # ask NAME QUESTION
 	eval "$1=\$v"
 }
 
+images() { # lines for .env that select ready-made images, if they are wanted
+	[ -n "${IMAGE_PREFIX:-}" ] || return 0
+	case $IMAGE_PREFIX${VERSION:-} in *[!A-Za-z0-9._/:-]*) die "IMAGE_PREFIX or VERSION contains characters that are not allowed" ;; esac
+	[ -n "${VERSION:-}" ] || die "IMAGE_PREFIX needs a VERSION, e.g. VERSION=1.0.0"
+	printf 'IMAGE_PREFIX=%s\nVERSION=%s\n' "$IMAGE_PREFIX" "$VERSION"
+}
+
 start() {
 	if [ -n "$(value IMAGE_PREFIX)" ]; then
 		docker compose pull
@@ -60,11 +68,13 @@ if [ -n "$edge" ]; then
 		[ ${#SERVER_ID} -le 63 ] || die "SERVER_ID must not be longer than 63 characters"
 		ask CLUSTER_ADDRESS "Address and port at which the main server reaches this one, e.g. edge1.example.com:8444"
 		case $CLUSTER_ADDRESS in ?*:8444) ;; *) die "CLUSTER_ADDRESS must end in :8444" ;; esac
+		lines=$(images)
 		cat >.env <<END
 # Written by install.sh for an edge server.
 COMPOSE_FILE=docker-compose.edge.yml
 SERVER_ID=$SERVER_ID
 CLUSTER_ADDRESS=$CLUSTER_ADDRESS
+$lines
 END
 	elif [ "$(value COMPOSE_FILE)" != docker-compose.edge.yml ]; then
 		die "This folder already holds the settings of a main server (.env)."
@@ -107,6 +117,7 @@ if [ ! -f .env ]; then
 		read -r a
 		case $a in [yYeE]*) TURKISH_HOST=1 ;; esac
 	fi
+	lines=$(images)
 	cat >.env.tmp <<END
 # Written by install.sh. Contains passwords: keep it private and back it up.
 STREAM_DOMAIN=$STREAM_DOMAIN
@@ -118,6 +129,7 @@ POSTGRES_PASSWORD=$(random 24)
 CLICKHOUSE_PASSWORD=$(random 24)
 ARCHIVE_TOKEN=$(random 24)
 PANEL_BIND=${PANEL_BIND:-127.0.0.1:8080}
+$lines
 END
 	if [ -n "${TURKISH_HOST:-}" ]; then
 		say "COMPOSE_PROFILES=law5651" >>.env.tmp
