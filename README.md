@@ -78,7 +78,7 @@ Details for BUTT, Mixxx, Liquidsoap, AzuraCast and rootStation: [docs/encoders.m
 
 - **Panel in English and Turkish** for server administrators and station owners, with quotas, two-factor sign-in (optional or required) and
   an activity log.
-- **Statistics** by country, city, network, player and song, with PDF and CSV reports. They contain no IP addresses.
+- **Statistics** by country, city, network, player and song, with a map of the world and PDF and CSV reports. They contain no IP addresses.
 - **Encrypted backups** by schedule, also to an S3 storage in another place.
 - **[An API](docs/api.md)** for everything that the panel does.
 - **Traffic records under Turkish law no. 5651** as an optional, encrypted archive.
@@ -94,6 +94,10 @@ Not included, on purpose: AutoDJ, billing and reseller accounts. Not supported: 
 | The public page of a station | On a phone |
 |:---:|:---:|
 | ![Public page with player, last songs and links](docs/images/page.png) | <img src="docs/images/page-phone.png" alt="The same page on a phone" width="260"> |
+
+| Where the listeners are |
+|:---:|
+| ![Map of the world, coloured by the number of listeners](docs/images/map.png) |
 
 The stations, songs and figures in the pictures are made up.
 

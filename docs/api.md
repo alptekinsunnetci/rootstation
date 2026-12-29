@@ -93,13 +93,14 @@ api PUT /stations/radio1/admin '{"disabled":true,"renditions":[],"quotas":{"max_
 | `GET /stations/{id}/timeline?hours=24` | Listeners over time, up to 744 hours |
 | `GET /stations/{id}/report?from=2026-12-01&to=2026-12-31&format=csv` | `format`: nothing for JSON, `csv` or `pdf`. Without dates: the last 30 days. `lang=en` or `lang=tr` chooses the language of the file. |
 | `GET /stations/{id}/songs?from=…&to=…` | Songs with listeners at start and end, up to 500 |
-| `GET /report?from=…&to=…` | All stations together, for administrators |
+| `GET /stations/{id}/report/now` | Connected listeners by country and city |
+| `GET /report?from=…&to=…`, `GET /report/now` | All stations together, for administrators |
 
 ## Accounts, for administrators
 
 | Request | |
 |---|---|
-| `GET`, `POST /users` | `email`, `name`, `role` (`admin` or `owner`), `password` (at least 10 characters), `disabled`, `stations` |
+| `GET`, `POST /users` | `email`, `name`, `role` (`admin` or `owner`), `password` (at least 10 characters), `disabled`, `stations`. The list also has `last_login`. |
 | `PUT /users/{id}` | The same; an empty `password` keeps the old one; `reset_totp` removes the second factor |
 | `DELETE /users/{id}` | |
 | `GET /me`, `GET /api-keys` | For everybody: the own account and keys |

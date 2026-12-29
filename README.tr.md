@@ -77,7 +77,7 @@ BUTT, Mixxx, Liquidsoap, AzuraCast ve rootStation için ayrıntılar: [docs/enco
 **İşletenler için**
 
 - **Türkçe ve İngilizce panel:** Sunucu yöneticisi ve istasyon sahibi rolleri, kotalar, iki aşamalı giriş (isteğe bağlı veya zorunlu), işlem kaydı.
-- **İstatistik:** Ülke, şehir, ağ, player ve şarkı bazında; PDF ve CSV raporlarıyla. IP adresi içermez.
+- **İstatistik:** Ülke, şehir, ağ, player ve şarkı bazında; dünya haritası, PDF ve CSV raporlarıyla. IP adresi içermez.
 - **Şifreli yedek:** Panelden zamanlanır, istersen başka yerdeki bir S3 deposuna da gider.
 - **[API](docs/api.md):** Panelin yaptığı her şey için.
 - **5651 kaydı:** İsteğe bağlı, şifreli ve zaman damgalı arşiv.
@@ -95,6 +95,10 @@ Panel Türkçe de kullanılır; görüntüler İngilizce arayüzden alındı.
 | İstasyonun herkese açık sayfası | Telefonda |
 |:---:|:---:|
 | ![Oynatıcı, son çalanlar ve bağlantılar](docs/images/page.png) | <img src="docs/images/page-phone.png" alt="Aynı sayfa telefonda" width="260"> |
+
+| Dinleyiciler nerede |
+|:---:|
+| ![Dinleyici sayısına göre renklendirilmiş dünya haritası](docs/images/map.png) |
 
 Görüntülerdeki istasyonlar, şarkılar ve sayılar uydurmadır.
 

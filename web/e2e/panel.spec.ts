@@ -37,7 +37,7 @@ test('a station from its creation to the backup file', async ({ page }) => {
   expect(problems).toEqual([])
 })
 
-const pages = ['/', '/report', '/users', '/security', '/law5651', '/settings', '/servers', '/backups', '/system', '/audit', '/about', '/account', '/account/password', '/account/two-factor', '/account/api-keys']
+const pages = ['/', '/report', '/report/countries', '/report/networks', '/report/players', '/report/days', '/users', '/users/admins', '/users/owners', '/users/two-factor', '/security', '/law5651', '/settings', '/servers', '/backups', '/system', '/audit', '/about', '/account', '/account/password', '/account/two-factor', '/account/api-keys']
 
 test('every page opens without errors and fits', async ({ page }) => {
   const problems = watch(page)
@@ -91,8 +91,8 @@ test('statistics arrive and match', async ({ page }) => {
       .poll(async () => (await (await page.request.get('/api/v1/stations/sayim/timeline?hours=6')).json()).points.length, { timeout: 75_000, intervals: [2000] })
       .toBeGreaterThan(0)
     await page.reload()
-    await expect(page.locator('.chart svg')).toBeVisible()
-    await page.locator('.chart').hover()
+    await expect(page.locator('.chart svg').first()).toBeVisible()
+    await page.locator('.chart').first().hover()
     await expect(page.locator('.tip')).toBeVisible()
     await fits(page)
     await page.screenshot({ path: `${shots}/04-istatistik.png`, fullPage: true })
@@ -177,7 +177,8 @@ test('two-factor sign-in and the 5651 package', async ({ page, browser }) => {
 test('a user has to set up the second factor that the administrator requires', async ({ page, browser }) => {
   const r = await page.request.post('/api/v1/users', { headers: { 'X-Requested-With': 'rsbs' }, data: { email: 'zorunlu@example.com', role: 'owner', password: 'baska-bir-sifre', stations: [] } })
   expect(r.status()).toBe(201)
-  await page.goto('/users')
+  await page.goto('/users/two-factor')
+  await expect(page.getByText('zorunlu@example.com')).toBeVisible()
   await expect(page.getByLabel('Kimler kullanmak zorunda?')).toHaveValue('')
   await fits(page)
   await page.screenshot({ path: `${shots}/kullanicilar.png`, fullPage: true })
@@ -262,4 +263,59 @@ test('an API key and a new password on the account page', async ({ page, browser
   await expect(own.getByText('Your administrator can change them.')).toBeVisible()
   expect(problems).toEqual([])
   await ctx.close()
+})
+
+test('the map shows where the listeners are', async ({ page }) => {
+  const problems = watch(page)
+  const g = (value: string, sessions: number, minutes = 20) => ({ value, sessions, seconds: sessions * minutes * 60, bytes: sessions * 9e6 })
+  // Countries come from a database that needs an account, so the figures are made up here.
+  await page.route('**/api/v1/report?*', async (route) => {
+    const res = await route.fetch()
+    const r = await res.json()
+    const days = Array.from({ length: 30 }, (_, i) => ({ date: new Date(Date.parse(r.from) + i * 864e5).toISOString().slice(0, 10), ...g('', 300 + ((i * 97) % 260)) }))
+    r.days = days
+    r.total = g('', 12_640)
+    r.by.country = [g('TR', 9800, 42), g('DE', 1450, 31), g('NL', 420), g('US', 310), g('GB', 160), g('AZ', 95), g('MT', 24), g('SG', 18), g('AU', 13), g('', 300), g('Diğer', 50)]
+    r.by.city = [g('Istanbul, TR', 5100), g('Ankara, TR', 1700), g('Berlin, DE', 640), g('Köln, DE', 410), g('', 900)]
+    await route.fulfill({ response: res, json: r })
+  })
+  await page.route('**/api/v1/report/now', (route) =>
+    route.fulfill({ json: { at: new Date().toISOString(), listeners: 7, countries: [{ value: 'TR', listeners: 4 }, { value: 'FR', listeners: 2 }, { value: '', listeners: 1 }], cities: [{ value: 'Lyon, FR', listeners: 2 }] } }),
+  )
+  await page.goto('/report')
+  const menu = page.getByRole('navigation', { name: 'Rapor', exact: true })
+  await expect(page.getByRole('heading', { name: 'Günlere göre oturum' })).toBeVisible()
+  await page.locator('.chart').hover()
+  await expect(page.locator('.chart .tip')).toContainText('oturum')
+  await page.screenshot({ path: `${shots}/rapor-genel.png`, fullPage: true })
+
+  await page.getByLabel('Dönem').selectOption('7')
+  await menu.getByRole('link', { name: 'Dünya haritası' }).click()
+  await expect(page.getByLabel('Dönem')).toHaveValue('7') // the period stays when the page changes
+  await expect(page.locator('circle[data-c=MT]')).toBeVisible()
+  await page.locator('path[data-c=TR]').hover()
+  await expect(page.locator('.tip')).toContainText('Türkiye')
+  await expect(page.locator('.tip')).toContainText('9.800 oturum · 77,5% · 6.860 saat')
+  await page.screenshot({ path: `${shots}/rapor-harita.png`, fullPage: true })
+  await page.locator('path[data-c=DE]').click()
+  await expect(page.getByRole('heading', { name: 'Şehirler: Almanya' })).toBeVisible()
+  await expect(page.getByText('Istanbul, TR')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Bütün ülkeler' }).click()
+  await expect(page.getByText('Istanbul, TR')).toBeVisible()
+  await page.getByRole('button', { name: 'Avrupa' }).click()
+  await page.getByRole('button', { name: 'Türkiye' }).click()
+  await expect(page.getByText('Berlin, DE')).toHaveCount(0)
+  await page.screenshot({ path: `${shots}/rapor-avrupa.png`, fullPage: true })
+
+  await page.getByRole('button', { name: 'Şu an dinleyenler' }).click()
+  await expect(page.getByText('Lyon, FR')).toBeVisible()
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: 'Dünya', exact: true }).click()
+  await fits(page)
+  await page.screenshot({ path: `${shots}/rapor-telefon-koyu.png`, fullPage: true })
+  await page.getByRole('button', { name: 'Oturum', exact: true }).click()
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.screenshot({ path: `${shots}/rapor-koyu.png`, fullPage: true })
+  expect(problems).toEqual([])
 })

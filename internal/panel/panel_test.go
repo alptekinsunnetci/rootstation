@@ -419,7 +419,25 @@ func TestOwnerSeesOnlyOwnStations(t *testing.T) {
 	a.do("POST", "/users", m{"email": "SAHIP@test.local", "password": pass, "role": "owner"}, 409, nil)
 	a.do("POST", "/users", m{"email": "x@test.local", "password": pass, "role": "reseller"}, 400, nil)
 	o := e.client()
+	seen := func() (last map[string]bool) {
+		var users []struct {
+			Email     string     `json:"email"`
+			LastLogin *time.Time `json:"last_login"`
+		}
+		a.do("GET", "/users", nil, 200, &users)
+		last = map[string]bool{}
+		for _, u := range users {
+			last[u.Email] = u.LastLogin != nil && time.Since(*u.LastLogin) < time.Minute
+		}
+		return last
+	}
+	if s := seen(); len(s) != 2 || s["sahip@test.local"] {
+		t.Fatalf("before the first sign-in: %v", s)
+	}
 	o.do("POST", "/login", m{"email": "sahip@test.local", "password": pass}, 200, nil)
+	if s := seen(); !s["sahip@test.local"] {
+		t.Fatalf("after the first sign-in: %v", s)
+	}
 	var list []station
 	if o.do("GET", "/stations", nil, 200, &list); len(list) != 1 || list[0].ID != "benim" {
 		t.Fatal(list)
@@ -433,6 +451,7 @@ func TestOwnerSeesOnlyOwnStations(t *testing.T) {
 		{"GET", "/stations/baska/listeners", 404}, {"DELETE", "/stations/baska/mounts/canli/source", 404}, {"PUT", "/stations/baska/logo", 404},
 		{"GET", "/stations/baska/profile", 404}, {"PUT", "/stations/baska/backup-file?name=x", 404},
 		{"POST", "/stations", 403}, {"DELETE", "/stations/benim", 403}, {"PUT", "/stations/benim/admin", 403},
+		{"GET", "/stations/baska/report/now", 404}, {"GET", "/report/now", 403}, {"GET", "/report", 403}, {"GET", "/stations/benim/report/now", 200},
 		{"GET", "/users", 403}, {"GET", "/settings", 403}, {"GET", "/audit", 403}, {"GET", "/blocks", 403}, {"GET", "/system", 403},
 		{"GET", "/stations/benim/listeners?ip=1", 403}, {"GET", "/stations/benim/listeners", 200},
 	} {

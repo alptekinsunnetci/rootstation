@@ -22,6 +22,7 @@ export interface User {
   recovery_codes_left: number
   disabled: boolean
   stations: string[]
+  last_login?: string | null // in the list of all users
 }
 
 export const session = reactive({ user: null as User | null, loaded: false })

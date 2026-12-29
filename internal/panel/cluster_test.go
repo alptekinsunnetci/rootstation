@@ -134,6 +134,12 @@ func TestClusterFromPanel(t *testing.T) {
 	if len(list) != 1 || list[0].Server != "kenar1" || list[0].IP != "127.0.0.1" {
 		t.Fatalf("%+v", list)
 	}
+	for _, path := range []string{"/report/now", "/stations/r/report/now"} {
+		var now nowReport
+		if a.do("GET", path, nil, 200, &now); now.Listeners != 1 || len(now.Countries) != 1 || now.Countries[0].Listeners != 1 || len(now.Cities) != 1 {
+			t.Fatalf("%s: %+v", path, now)
+		}
+	}
 	e.eventually("location database on the edge", func() bool {
 		for _, x := range e.panel.edgeList() {
 			if st := x.status(); st != nil && !st.GeoBuilt[geo.CityFile].IsZero() {

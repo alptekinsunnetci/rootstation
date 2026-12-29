@@ -4,10 +4,10 @@ export interface Point {
   peak?: number
 }
 
-/** niceMax rounds up to 1, 2, 4, 5 or 10 times a power of ten. */
+/** niceMax rounds up to 1, 2, 4, 5, 6, 8 or 10 times a power of ten. */
 export function niceMax(v: number): number {
   const p = 10 ** Math.floor(Math.log10(v))
-  for (const f of [1, 2, 4, 5, 10]) if (v <= f * p) return f * p
+  for (const f of [1, 2, 4, 5, 6, 8, 10]) if (v <= f * p) return f * p
   return 10 * p
 }
 

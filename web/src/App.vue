@@ -8,7 +8,7 @@ import Icon from './components/Icon.vue'
 import Modal from './components/Modal.vue'
 import StationMenu from './components/StationMenu.vue'
 import { t } from './i18n'
-import { accountPages, holds, isAt, sections } from './nav'
+import { accountPages, chosen, holds, sections } from './nav'
 import { setTheme, theme, themes } from './theme'
 import { question, toast, toasts } from './ui'
 
@@ -18,6 +18,7 @@ const bare = computed(() => ['/login', '/two-factor'].includes(route.path)) // p
 const section = computed(() => sections.value.find((s) => holds(route.path, s)))
 // The list between menu and page. The account belongs to no section of the menu.
 const pane = computed(() => (route.path.startsWith('/account') ? { text: t('My account'), pages: accountPages.value } : section.value))
+const here = computed(() => chosen(route.path, pane.value?.pages ?? []))
 // On phones the list is a row that can be wider than the screen: show the chosen page.
 const list = useTemplateRef<HTMLElement>('list')
 watch([() => route.path, list], () => list.value && (list.value.scrollLeft = (list.value.querySelector<HTMLElement>('.on')?.offsetLeft ?? 0) - 48), { flush: 'post' })
@@ -83,10 +84,10 @@ async function logout() {
       <StationMenu v-if="route.path.startsWith('/stations/')" />
       <nav v-else-if="pane?.pages" ref="list" class="pane" :aria-label="pane.text">
         <div class="title">{{ pane.text }}</div>
-        <RouterLink v-for="p in pane.pages" :key="p.to" :to="p.to" :class="{ on: isAt(route.path, p.to) }" :aria-current="isAt(route.path, p.to) ? 'page' : undefined"><Icon :name="p.icon" />{{ p.text }}</RouterLink>
+        <RouterLink v-for="p in pane.pages" :key="p.to" :to="p.to" :class="{ on: p === here }" :aria-current="p === here ? 'page' : undefined"><Icon :name="p.icon" />{{ p.text }}</RouterLink>
       </nav>
       <main>
-        <RouterView :key="route.path.split('/').slice(0, 3).join('/')" />
+        <RouterView :key="route.path.split('/').slice(0, route.path.startsWith('/stations/') ? 3 : 2).join('/')" />
       </main>
     </div>
   </div>

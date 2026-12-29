@@ -7,6 +7,8 @@ export interface Page {
   to: string
   text: string
   icon: IconName
+  /** The name in the search, where the section is not visible. */
+  full?: string
 }
 export interface Section extends Page {
   pages?: Page[]
@@ -17,8 +19,29 @@ export const sections = computed<Section[]>(() => [
   { to: '/', text: t('Stations'), icon: 'live' },
   ...(isAdmin()
     ? ([
-        { to: '/report', text: t('Report'), icon: 'trend' },
-        { to: '/users', text: t('Users'), icon: 'people' },
+        {
+          to: '/report',
+          text: t('Report'),
+          icon: 'trend',
+          pages: [
+            { to: '/report', text: t('Overview'), icon: 'chart', full: t('Report') },
+            { to: '/report/countries', text: t('World map'), icon: 'globe' },
+            { to: '/report/networks', text: t('Networks'), icon: 'server' },
+            { to: '/report/players', text: t('Players and devices'), icon: 'listeners' },
+            { to: '/report/days', text: t('Days'), icon: 'history' },
+          ],
+        },
+        {
+          to: '/users',
+          text: t('Users'),
+          icon: 'people',
+          pages: [
+            { to: '/users', text: t('All users'), icon: 'people', full: t('Users') },
+            { to: '/users/admins', text: t('Administrators'), icon: 'admin' },
+            { to: '/users/owners', text: t('Station owners'), icon: 'person' },
+            { to: '/users/two-factor', text: t('Two-factor sign-in'), icon: 'shield', full: t('Require two-factor sign-in') },
+          ],
+        },
         {
           to: '/security',
           text: t('Security'),
@@ -64,8 +87,10 @@ export const accountPages = computed<Page[]>(() => [
   { to: '/account/api-keys', text: t('API keys'), icon: 'key' },
 ])
 
-export const isAt = (path: string, to: string) => (to === '/' ? path === '/' || path.startsWith('/stations') : to === '/account' ? path === to : path.startsWith(to))
+const isAt = (path: string, to: string) => (to === '/' ? path === '/' || path.startsWith('/stations') : path === to || path.startsWith(to + '/'))
+/** chosen finds the page of a list that is open: the one with the longest matching address. */
+export const chosen = (path: string, list: Page[]) => list.filter((p) => isAt(path, p.to)).sort((a, b) => b.to.length - a.to.length)[0]
 export const holds = (path: string, s: Section) => (s.pages ? s.pages.some((p) => isAt(path, p.to)) : isAt(path, s.to))
 
 /** Single pages for the search. */
-export const pages = computed<Page[]>(() => [...sections.value.flatMap((s) => s.pages ?? [s]), { to: '/account', text: t('My account'), icon: 'person' }, ...accountPages.value.slice(1), ...(isAdmin() ? [] : [{ to: '/about', text: t('About'), icon: 'info' as const }])])
+export const pages = computed<Page[]>(() => [...sections.value.flatMap((s) => s.pages ?? [s]).map((p) => ({ ...p, text: p.full ?? p.text })), { to: '/account', text: t('My account'), icon: 'person' }, ...accountPages.value.slice(1), ...(isAdmin() ? [] : [{ to: '/about', text: t('About'), icon: 'info' as const }])])

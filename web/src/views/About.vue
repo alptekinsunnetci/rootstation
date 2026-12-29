@@ -26,6 +26,7 @@ const parts = computed(() => [
   ['CertMagic, ACMEz', t('Certificates from Let’s Encrypt'), 'Apache 2.0'],
   ['pgx', t('Connection to PostgreSQL'), 'MIT'],
   ['maxminddb-golang', t('Reads the country and city databases'), 'ISC'],
+  ['Natural Earth', t('Outlines of the countries on the map'), t('Public domain')],
   ['age', t('Encryption of the backups'), 'BSD 3-Clause'],
   ['fpdf', t('PDF reports'), 'MIT'],
   ['DejaVu', t('Font of the PDF reports'), 'Bitstream Vera'],

@@ -36,6 +36,9 @@ Keep in mind:
 - Uncommon combinations of city, provider and time can point to a person during the 90 days. Station owners see
   a listener's country, approximate city, provider and player while they are connected, but no IP address.
 - City data of GeoLite is only approximate.
+- The map of the world is drawn by the panel itself; no map service is contacted. Its outlines follow the country codes of
+  the databases and are no statement about borders. The figures for a period keep the smallest group; **Listening now** counts
+  the connected listeners, whom the list of listeners shows one by one anyway.
 - The standard logs of the containers contain technical messages. They are limited to 30 MB for each container.
 - A public station page shows the current song and the last songs, and the number of listeners unless you hide it. Nothing about single listeners.
 - For such a page your server sends artist and title of the current song to Deezer and, if nothing is found there, to

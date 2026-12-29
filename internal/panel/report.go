@@ -1,12 +1,14 @@
 package panel
 
 import (
+	"cmp"
 	"context"
 	"encoding/csv"
 	"fmt"
 	"io"
 	"net/http"
 	"net/netip"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -111,7 +113,11 @@ func (s *Server) buildReport(ctx context.Context, stationID string, from, to tim
 			return nil, err
 		}
 		if d.name != "mount" && d.name != "kind" { // these say nothing about a person
-			g = foldSmall(g, int64(r.MinGroup))
+			limit := 50
+			if d.name == "country" { // the map shows them all
+				limit = 300
+			}
+			g = foldSmall(g, int64(r.MinGroup), limit)
 		}
 		r.By[d.name] = g
 	}
@@ -135,12 +141,12 @@ func (s *Server) buildReport(ctx context.Context, stationID string, from, to tim
 }
 
 // foldSmall hides groups that are too small to be anonymous and limits the
-// list to the largest 50.
-func foldSmall(in []group, min int64) []group {
+// list to the largest ones.
+func foldSmall(in []group, min int64, limit int) []group {
 	other := group{Value: otherGroup}
 	out := []group{}
 	for _, g := range in {
-		if g.Value == otherGroup || g.Sessions < min || len(out) >= 50 {
+		if g.Value == otherGroup || g.Sessions < min || len(out) >= limit {
 			other.Sessions += g.Sessions
 			other.Seconds += g.Seconds
 			other.Bytes += g.Bytes
@@ -164,6 +170,55 @@ func (c *call) reportStation() error {
 }
 
 func (c *call) reportServer() error { return c.sendReport("", "") }
+
+type nowGroup struct {
+	Value     string `json:"value"`
+	Listeners int    `json:"listeners"`
+}
+
+type nowReport struct {
+	At        time.Time  `json:"at"`
+	Listeners int        `json:"listeners"`
+	Countries []nowGroup `json:"countries"`
+	Cities    []nowGroup `json:"cities"`
+}
+
+func (c *call) reportStationNow() error {
+	s, err := c.station(c.S.db)
+	if err != nil {
+		return err
+	}
+	return c.sendNow(s.ID)
+}
+
+func (c *call) reportServerNow() error { return c.sendNow("") }
+
+// sendNow counts the connected listeners by place. Small groups keep their
+// name: whoever may ask sees the same in the list of the listeners.
+func (c *call) sendNow(station string) error {
+	list, err := c.S.listeners(c.ctx(), station)
+	if err != nil {
+		return err
+	}
+	countries, cities := map[string]int{}, map[string]int{}
+	for _, l := range list {
+		countries[l.Country]++
+		if l.City == "" {
+			cities[""]++
+		} else {
+			cities[l.City+", "+l.Country]++
+		}
+	}
+	groups := func(m map[string]int) []nowGroup {
+		out := []nowGroup{}
+		for v, n := range m {
+			out = append(out, nowGroup{v, n})
+		}
+		slices.SortFunc(out, func(a, b nowGroup) int { return cmp.Or(b.Listeners-a.Listeners, strings.Compare(a.Value, b.Value)) })
+		return out
+	}
+	return c.json(nowReport{time.Now().UTC(), len(list), groups(countries), groups(cities)})
+}
 
 func (c *call) sendReport(id, name string) error {
 	set, err := c.S.settings(c.ctx())

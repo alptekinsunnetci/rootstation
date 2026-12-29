@@ -515,7 +515,27 @@ func (c *call) userList() error {
 	if err != nil {
 		return err
 	}
-	return c.json(list)
+	// The setup starts a session without an entry in the log, and old entries of the log are deleted.
+	last := map[int64]*time.Time{}
+	rows, err = c.S.db.Query(c.ctx(), `SELECT user_id, max(at) FROM (SELECT user_id, at FROM audit_log WHERE action = 'login' AND user_id IS NOT NULL
+		UNION ALL SELECT user_id, created_at FROM sessions) AS s GROUP BY user_id`)
+	if err != nil {
+		return err
+	}
+	var id int64
+	var at time.Time
+	if _, err := pgx.ForEachRow(rows, []any{&id, &at}, func() error { t := at; last[id] = &t; return nil }); err != nil {
+		return err
+	}
+	type entry struct {
+		*user
+		LastLogin *time.Time `json:"last_login"`
+	}
+	out := make([]entry, len(list))
+	for i, u := range list {
+		out[i] = entry{u, last[u.ID]}
+	}
+	return c.json(out)
 }
 
 type userInput struct {

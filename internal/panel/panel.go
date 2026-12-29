@@ -369,7 +369,9 @@ func (s *Server) Handler() http.Handler {
 	user("GET /api/v1/stations/{id}/report", (*call).reportStation)
 	user("GET /api/v1/stations/{id}/timeline", (*call).timeline)
 	user("GET /api/v1/stations/{id}/songs", (*call).songs)
+	user("GET /api/v1/stations/{id}/report/now", (*call).reportStationNow)
 	admin("GET /api/v1/report", (*call).reportServer)
+	admin("GET /api/v1/report/now", (*call).reportServerNow)
 	admin("GET /api/v1/access-log", (*call).accessLog)
 	admin("DELETE /api/v1/access-log", (*call).accessLogDelete)
 
