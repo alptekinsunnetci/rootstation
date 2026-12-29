@@ -8,6 +8,8 @@ encoder ──► main server ──► edge 1 ──► listeners
             panel, data  └─► edge 2 ──► listeners
 ```
 
+The live stream of [video stations](video.md#several-servers) takes the same way. Below, *listeners* means their viewers, too.
+
 Listeners keep the address they know. The main server sends each one to the edge with the fewest
 listeners. HLS players and the ready-made web player also learn the addresses of other servers and move there
 by themselves when their server fails.

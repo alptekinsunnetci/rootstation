@@ -72,6 +72,8 @@ Details for BUTT, Mixxx, Liquidsoap, AzuraCast and rootStation: [docs/encoders.m
 - **Radio or video** is chosen when a station is added. A video station takes H.264 and AAC from OBS Studio and others by RTMP,
   encrypted (RTMPS) on the port of HTTPS, and serves low-latency HLS.
 - **The right quality for every line.** Smaller versions can be made of the stream, and the player switches between them.
+- **SRT** for mobile and distant encoders: always encrypted, and what is lost on the way is sent again.
+- **Other platforms.** The server passes the stream on to YouTube, Twitch and others, so the encoder sends it only once.
 - **Recordings** of every broadcast, to watch later on the public page or to download, and a **backup video** when the
   encoder drops out.
 - **Its own service.** Whatever happens to video, the radio streams go on.

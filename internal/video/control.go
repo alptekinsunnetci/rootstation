@@ -36,10 +36,13 @@ type stationStatus struct {
 	Codecs    string   `json:"codecs,omitempty"`
 	Sound     bool     `json:"sound"`
 	Problem   *problem `json:"problem,omitempty"`
+	Line      *line    `json:"line,omitempty"` // only for SRT
 
 	Qualities      []int  `json:"qualities,omitempty"` // that can be watched now
 	QualityKbps    int    `json:"quality_kbps,omitempty"`
 	QualityProblem string `json:"quality_problem,omitempty"`
+
+	Targets []targetStatus `json:"targets,omitempty"` // other platforms
 
 	Recording     bool     `json:"recording"`
 	RecordProblem *problem `json:"record_problem,omitempty"`
@@ -52,6 +55,10 @@ func (st *station) status() stationStatus {
 	o.State = state
 	if src != nil {
 		o.Source, o.SourceFrom, o.Encoder, o.Protocol, o.Encrypted = true, src.started, src.encoder, src.via, src.secure
+		if src.srt != nil {
+			x := src.srt.Stats()
+			o.Line = &line{float64(x.RTT.Microseconds()) / 1000, x.Latency.Milliseconds(), x.Packets, x.Again, x.Lost}
+		}
 	}
 	if l, ok := st.live.Status(); ok {
 		v := l.Head.Video
@@ -60,6 +67,7 @@ func (st *station) status() stationStatus {
 	for _, q := range st.ladder.ready() {
 		o.Qualities = append(o.Qualities, q.height)
 	}
+	o.Targets = st.others.states()
 	st.ladder.mu.Lock()
 	o.QualityKbps, o.QualityProblem = st.ladder.made, st.ladder.problem
 	st.ladder.mu.Unlock()

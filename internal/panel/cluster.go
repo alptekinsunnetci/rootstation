@@ -83,8 +83,8 @@ func (s *Server) addCluster(ctx context.Context, q querier, snap *config.Snapsho
 
 // edgeSnapshot is what one edge needs to know. It gets no source passwords
 // and nothing about other edges.
-func edgeSnapshot(main *config.Snapshot, x *server, origin cluster.Peer) *config.Snapshot {
-	s := *engineSnapshot(main, false) // edges do not pass on video
+func edgeSnapshot(main *config.Snapshot, x *server, origin cluster.Peer, video bool) *config.Snapshot {
+	s := *engineSnapshot(main, video)
 	s.Cluster = config.Cluster{HLSKey: main.Cluster.HLSKey, Origin: &origin}
 	s.Limits.MaxListeners = x.MaxListeners
 	s.TLS = config.TLS{Email: main.TLS.Email, PlainListeners: main.TLS.PlainListeners}
@@ -206,7 +206,8 @@ func (s *Server) syncEdges(ctx context.Context, wg *sync.WaitGroup) error {
 			defer x.busy.Store(false)
 			c, cancel := context.WithTimeout(ctx, 20*time.Second)
 			defer cancel()
-			err := s.syncEdge(c, x, edgeSnapshot(snap, x.server, cluster.Peer{Address: mainAddress(main, set), Fingerprint: live.Fingerprint, Token: x.relay}), live)
+			before := x.live.Load() // an older edge would refuse video stations
+			err := s.syncEdge(c, x, edgeSnapshot(snap, x.server, cluster.Peer{Address: mainAddress(main, set), Fingerprint: live.Fingerprint, Token: x.relay}, before != nil && before.Video), live)
 			if ctx.Err() != nil {
 				return
 			}
@@ -354,6 +355,7 @@ type serverView struct {
 	Version     string     `json:"version,omitempty"`
 	Started     *time.Time `json:"started,omitempty"`
 	Listeners   int64      `json:"listeners"`
+	Viewers     int64      `json:"viewers"` // of video, on an edge
 	Memory      int64      `json:"memory_bytes"`
 	Backlog     int64      `json:"backlog_bytes"`
 	OriginError string     `json:"origin_error,omitempty"`
@@ -369,7 +371,7 @@ func (v *serverView) fill(st *engineStatus, err *string) {
 	v.Version, v.Started, v.Memory = st.Version, &st.Started, st.Memory
 	v.Backlog = st.AccessBacklog + st.StatsBacklog
 	if v.Online {
-		v.Listeners = st.Listeners
+		v.Listeners, v.Viewers = st.Listeners, st.Viewers
 	}
 	if st.OriginError != nil {
 		v.OriginError = *st.OriginError
@@ -528,7 +530,7 @@ func (c *call) serverDelete() error {
 			continue
 		}
 		st := x.status()
-		if c.R.URL.Query().Get("force") != "1" && (st == nil || !x.Paused || st.Listeners > 0) {
+		if c.R.URL.Query().Get("force") != "1" && (st == nil || !x.Paused || st.Listeners+st.Viewers > 0) {
 			return fail(http.StatusConflict, "not_drained", "pause the server first and wait until its listeners have left")
 		}
 		if st != nil {

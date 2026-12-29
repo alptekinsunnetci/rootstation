@@ -7,6 +7,7 @@ import { t } from '../../i18n'
 import { qualityProblem, videoProblem } from '../../names'
 import type { Station } from '../../types'
 import BackupVideo from './BackupVideo.vue'
+import Srt from './Srt.vue'
 import { ask, useAction } from '../../ui'
 
 const props = defineProps<{ s: Station }>()
@@ -35,6 +36,7 @@ async function kick() {
   if (!(await ask(t('Disconnect the encoder?'), t('The picture stops for all viewers. Most encoders connect again by themselves.'), t('Disconnect')))) return
   if (await runKick(() => api('DELETE', `/stations/${props.s.id}/mounts/video/source`), t('Encoder disconnected'))) emit('changed')
 }
+const share = (n: number) => num((100 * n) / Math.max(live.value?.line?.packets ?? 0, 1), 1)
 const connection = computed(() => (live.value?.protocol ?? '').toUpperCase() + ' · ' + (live.value?.encrypted ? t('encrypted') : t('not encrypted')))
 </script>
 
@@ -73,6 +75,7 @@ const connection = computed(() => (live.value?.protocol ?? '').toUpperCase() + '
           </tbody>
         </table>
       </section>
+      <Srt :s="s" :host="host" @changed="emit('changed')" />
       <BackupVideo :s="s" @changed="emit('changed')" />
     </div>
 
@@ -86,6 +89,7 @@ const connection = computed(() => (live.value?.protocol ?? '').toUpperCase() + '
             <div><dt>{{ t('Keyframe interval') }}</dt><dd>{{ live.keyframe_seconds ? t('{0} seconds', num(live.keyframe_seconds, 1)) : '–' }}</dd></div>
             <div><dt>{{ t('Connected for') }}</dt><dd>{{ since(live.source_since!) }}</dd></div>
             <div><dt>{{ t('Connection') }}</dt><dd>{{ connection }}</dd></div>
+            <div v-if="live.line"><dt>{{ t('Line') }}</dt><dd>{{ t('{0} ms round trip', num(live.line.rtt_ms, 0)) }}<small>{{ t('{0}% lost, {1}% sent again', share(live.line.lost), share(live.line.repeated)) }}</small></dd></div>
             <div><dt>{{ t('Encoder') }}</dt><dd>{{ live.encoder || '–' }}</dd></div>
             <div v-if="s.video?.qualities?.length"><dt>{{ t('Smaller qualities') }}</dt><dd>{{ live.qualities?.map((h) => h + 'p').join(', ') || '–' }}</dd></div>
           </dl>

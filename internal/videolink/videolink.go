@@ -5,6 +5,7 @@ package videolink
 
 import (
 	"bufio"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
@@ -17,6 +18,7 @@ const (
 	PublicSocket  = "public.sock"  // HTTP of viewers
 	IngestSocket  = "ingest.sock"  // RTMP of encoders
 	ControlSocket = "control.sock" // for the panel
+	SRTSocket     = "srt.sock"     // datagrams of encoders, see Datagram
 )
 
 // LivePath tells the engine, on the public socket, which stations are on air.
@@ -27,7 +29,34 @@ const (
 	ClientHeader = "X-Rsbs-Client" // address and port of the visitor
 	ServerHeader = "X-Rsbs-Server" // address and port that the visitor has reached
 	SecureHeader = "X-Rsbs-Secure"
+	EdgeHeader   = "X-Rsbs-Edge"  // id of the edge server that asks, see EdgePath
+	EdgesHeader  = "X-Rsbs-Edges" // base addresses of the edge servers, for pages
 )
+
+// EdgePath begins what only edge servers may ask on the public socket:
+//
+//	POST open  EdgeOpen; the status says whether the viewer may watch
+//	POST seen  a list of EdgeSeen; the answer is a list of such status codes, 404 for a session that does not exist
+//	GET  live/{station}/{quality}/{file}
+const EdgePath = "/.edge/"
+
+// EdgeOpen asks for a viewer who comes to an edge server.
+type EdgeOpen struct {
+	Station string         `json:"station"`
+	Session string         `json:"session"`
+	Client  netip.AddrPort `json:"client"`
+	Server  string         `json:"server"` // that the viewer has reached
+	Agent   string         `json:"agent"`
+	Path    string         `json:"path"` // for the record, without the session
+}
+
+// EdgeSeen says that a viewer was there since the last report, and what he got.
+type EdgeSeen struct {
+	Station string     `json:"s"`
+	Session string     `json:"i"`
+	Client  netip.Addr `json:"c"`
+	Bytes   int64      `json:"b"`
+}
 
 // Hello is the first line of a connection to the ingest socket.
 type Hello struct {
@@ -72,3 +101,54 @@ func ReadHello(c net.Conn) (*Conn, error) {
 	}
 	return x, nil
 }
+
+// Datagram is one UDP packet of SRT on its way between the engine and the
+// video service.
+type Datagram struct {
+	Peer   netip.AddrPort // where it came from, or goes to
+	Client netip.AddrPort // the encoder; differs from Peer behind a proxy
+	Server netip.AddrPort // our side
+	Data   []byte
+}
+
+const (
+	maxDatagram = 2048
+	addrSize    = 18
+	headSize    = 2 + 3*addrSize
+)
+
+// AppendDatagram writes d to b.
+func AppendDatagram(b []byte, d Datagram) []byte {
+	b = binary.BigEndian.AppendUint16(b, uint16(len(d.Data)))
+	for _, a := range []netip.AddrPort{d.Peer, d.Client, d.Server} {
+		ip := a.Addr().As16()
+		b = binary.BigEndian.AppendUint16(append(b, ip[:]...), a.Port())
+	}
+	return append(b, d.Data...)
+}
+
+// ReadDatagram reads the next one. Its data is only valid until the next call.
+func ReadDatagram(r *bufio.Reader) (d Datagram, err error) {
+	h, err := r.Peek(headSize)
+	if err != nil {
+		return d, err
+	}
+	n := int(binary.BigEndian.Uint16(h))
+	if n > maxDatagram {
+		return d, errors.New("datagram too long")
+	}
+	for i, a := range []*netip.AddrPort{&d.Peer, &d.Client, &d.Server} {
+		x := h[2+i*addrSize:]
+		*a = netip.AddrPortFrom(netip.AddrFrom16([16]byte(x[:16])).Unmap(), binary.BigEndian.Uint16(x[16:]))
+	}
+	b, err := r.Peek(headSize + n)
+	if err != nil {
+		return d, err
+	}
+	d.Data = b[headSize:]
+	_, err = r.Discard(headSize + n)
+	return d, err
+}
+
+// DatagramReader has room for the longest datagram.
+func DatagramReader(r io.Reader) *bufio.Reader { return bufio.NewReaderSize(r, 64<<10) }

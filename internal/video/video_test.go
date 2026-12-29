@@ -95,7 +95,7 @@ func start(t *testing.T, snap *config.Snapshot, tweak func(*Config)) *rig {
 	if err := s.Start(); err != nil {
 		t.Fatal(err)
 	}
-	ec := &config.Engine{Listen: []string{"127.0.0.1:0"}, Internal: "127.0.0.1:0", DataDir: filepath.Join(dir, "engine"), VideoDir: run, RTMPListen: []string{"127.0.0.1:0"}}
+	ec := &config.Engine{Listen: []string{"127.0.0.1:0"}, Internal: "127.0.0.1:0", DataDir: filepath.Join(dir, "engine"), VideoDir: run, RTMPListen: []string{"127.0.0.1:0"}, SRTListen: []string{"127.0.0.1:0"}, ClusterListen: []string{"127.0.0.1:0"}}
 	ec.TLS.Listen = []string{"127.0.0.1:0"}
 	ec.TLS.CertFile, ec.TLS.KeyFile = certificate(t, dir)
 	if err := ec.SetDefaults("."); err != nil {
@@ -160,6 +160,11 @@ type encoder struct {
 // encode sends a test picture in real time.
 func (r *rig) encode(url string, args ...string) *encoder {
 	r.t.Helper()
+	return r.encodeTo("flv", url, args...)
+}
+
+func (r *rig) encodeTo(format, url string, args ...string) *encoder {
+	r.t.Helper()
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		r.t.Skip("no ffmpeg")
 	}
@@ -167,7 +172,7 @@ func (r *rig) encode(url string, args ...string) *encoder {
 		args = []string{"-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-b:v", "1M", "-g", "60", "-c:a", "aac"}
 	}
 	a := append([]string{"-hide_banner", "-loglevel", "error", "-re", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-re", "-f", "lavfi", "-i", "sine=sample_rate=48000"}, args...)
-	x := &encoder{cmd: exec.Command("ffmpeg", append(a, "-f", "flv", url)...), end: make(chan error, 1)}
+	x := &encoder{cmd: exec.Command("ffmpeg", append(a, "-f", format, url)...), end: make(chan error, 1)}
 	x.cmd.Stderr = &x.out
 	if err := x.cmd.Start(); err != nil {
 		r.t.Fatal(err)

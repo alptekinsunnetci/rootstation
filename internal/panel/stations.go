@@ -86,8 +86,10 @@ type station struct {
 	Page             config.Page    `json:"page"`
 	Video            *config.Video  `json:"video,omitempty"` // settings of a video station
 	Live             *engineMount   `json:"live,omitempty"`  // of a video station
+	SRT              bool           `json:"srt,omitempty"`   // it takes SRT
+	Targets          []videoTarget  `json:"targets,omitempty"`
 
-	passwordHash, logo string
+	passwordHash, logo, srtSecret string
 }
 
 func month(t time.Time) time.Time {
@@ -100,7 +102,7 @@ func month(t time.Time) time.Time {
 func loadStations(ctx context.Context, q querier, ids []string) ([]*station, error) {
 	rows, err := q.Query(ctx, `SELECT s.id, kind, video, server_id, name, description, genre, url, disabled, metadata_charset, hls_enabled, renditions,
 		max_listeners, max_mounts, max_bitrate_kbps, monthly_traffic_gb, player_accent, player_background, player_mount, logo,
-		page_enabled, page_about, page_links, page_no_covers, source_password_hash, coalesce(t.bytes, 0)
+		page_enabled, page_about, page_links, page_no_covers, source_password_hash, srt_secret, coalesce(t.bytes, 0)
 		FROM stations s LEFT JOIN traffic_monthly t ON t.station_id = s.id AND t.month = $2
 		WHERE $1::text[] IS NULL OR s.id = ANY ($1) ORDER BY s.id`, ids, month(time.Now()))
 	if err != nil {
@@ -111,7 +113,8 @@ func loadStations(ctx context.Context, q querier, ids []string) ([]*station, err
 		s := &station{Mounts: []stationMount{}}
 		err := r.Scan(&s.ID, &s.Kind, &s.Video, &s.ServerID, &s.Name, &s.Description, &s.Genre, &s.URL, &s.Disabled, &s.Charset, &s.HLS, &s.Renditions,
 			&s.Quotas.MaxListeners, &s.Quotas.MaxMounts, &s.Quotas.MaxBitrateKbps, &s.Quotas.MonthlyTrafficGB,
-			&s.PlayerAccent, &s.PlayerBackground, &s.PlayerMount, &s.logo, &s.Page.Enabled, &s.Page.About, &s.Page.Links, &s.Page.NoCovers, &s.passwordHash, &s.TrafficBytes)
+			&s.PlayerAccent, &s.PlayerBackground, &s.PlayerMount, &s.logo, &s.Page.Enabled, &s.Page.About, &s.Page.Links, &s.Page.NoCovers, &s.passwordHash, &s.srtSecret, &s.TrafficBytes)
+		s.SRT = s.srtSecret != ""
 		if s.Kind != config.KindVideo {
 			s.Video = nil
 		}
@@ -138,6 +141,9 @@ func loadStations(ctx context.Context, q querier, ids []string) ([]*station, err
 		}
 		return nil
 	}); err != nil {
+		return nil, err
+	}
+	if err := loadTargets(ctx, q, ids, byID); err != nil {
 		return nil, err
 	}
 	rows, err = q.Query(ctx, `SELECT station_id, name, path, size, uploaded_at FROM backup_files WHERE $1::text[] IS NULL OR station_id = ANY ($1)`, ids)
@@ -237,6 +243,7 @@ func (s *Server) buildSnapshot(ctx context.Context, q querier) (*config.Snapshot
 			if b := st.backupVideo(); b != nil && b.Status == "ready" {
 				v.Backup = b.path
 			}
+			s.videoSecrets(st, &v)
 			c.Kind, c.Video = st.Kind, &v
 			c.DisableHLS, c.Renditions, c.Player.Mount = false, nil, "" // of radio only
 		}
@@ -388,15 +395,19 @@ type connection struct {
 	PlainPort int    `json:"plain_port"`
 	PublicURL string `json:"public_url"`
 	RTMPPort  int    `json:"rtmp_port"` // for encoders of video that do not use TLS
+	SRTPort   int    `json:"srt_port"`
 }
 
-const rtmpPort = 1935
+const (
+	rtmpPort = 1935
+	srtPort  = 9000
+)
 
 func connectionInfo(set *settings) connection {
 	if d := set.TLS.StreamDomain; d != "" {
-		return connection{Host: d, Port: 443, TLS: true, PlainPort: 8000, PublicURL: "https://" + d, RTMPPort: rtmpPort}
+		return connection{Host: d, Port: 443, TLS: true, PlainPort: 8000, PublicURL: "https://" + d, RTMPPort: rtmpPort, SRTPort: srtPort}
 	}
-	return connection{Host: "", Port: 8000, PlainPort: 8000, RTMPPort: rtmpPort}
+	return connection{Host: "", Port: 8000, PlainPort: 8000, RTMPPort: rtmpPort, SRTPort: srtPort}
 }
 
 func newStationPassword() (plain, hash string, err error) {

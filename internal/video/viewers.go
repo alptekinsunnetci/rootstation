@@ -43,6 +43,7 @@ type viewer struct {
 	last     time.Time
 	bytes    int64
 	kicked   time.Time
+	server   string // where he watches; empty: here
 }
 
 var (
@@ -72,12 +73,12 @@ func (s *Service) touch(r *request, st *station, sid, kind string) (*viewer, err
 	case c.NoNewListeners:
 		return nil, errQuota
 	case over(s.viewers.n, snap.Limits.MaxViewers), over(st.viewers+st.watching, c.MaxListeners), len(s.viewers.byKey) >= maxSessions,
-		snap.Limits.VideoMbps > 0 && s.rate.mbps.Load() >= int64(snap.Limits.VideoMbps):
+		r.edge == "" && snap.Limits.VideoMbps > 0 && s.rate.mbps.Load() >= int64(snap.Limits.VideoMbps):
 		return nil, errFull
 	case over(mine, snap.Limits.MaxListenersPerIP), mine >= perAddress:
 		return nil, errors.New("too many viewers at this address")
 	}
-	v := &viewer{st: st, publicID: newID(), kind: kind, agent: stream.CleanText(r.UserAgent(), 256), where: s.geo.Lookup(ip), addr: addr, access: r.access, started: now, last: now}
+	v := &viewer{st: st, publicID: newID(), kind: kind, agent: stream.CleanText(r.UserAgent(), 256), where: s.geo.Lookup(ip), addr: addr, access: r.access, started: now, last: now, server: r.edge}
 	s.viewers.byKey[key] = v
 	s.viewers.byAddr[addr]++
 	s.viewers.n++
@@ -95,6 +96,7 @@ func (s *Service) touch(r *request, st *station, sid, kind string) (*viewer, err
 
 func (s *Service) sent(v *viewer, st *station, n int64) {
 	s.metrics.bytesOut.Add(n)
+	s.lineOut.Add(n)
 	st.bytesOut.Add(n)
 	s.viewers.mu.Lock()
 	v.bytes += n
@@ -183,6 +185,7 @@ func (s *Service) kickViewer(station, id string) bool {
 // viewerInfo contains a full address. The panel decides who may see it.
 type viewerInfo struct {
 	ID      string `json:"id"`
+	Server  string `json:"server,omitempty"` // an edge server
 	Station string `json:"station"`
 	Mount   string `json:"mount"`
 	Kind    string `json:"kind"`
@@ -203,7 +206,7 @@ func (s *Service) viewerList(station string) []viewerInfo {
 	for _, v := range s.viewers.byKey {
 		if v.kicked.IsZero() && (station == "" || v.st.id == station) {
 			c := agent.Classify(v.agent)
-			out = append(out, viewerInfo{ID: v.publicID, Station: v.st.id, Mount: Mount, Kind: v.kind, IP: v.access.SrcIP, Agent: v.agent,
+			out = append(out, viewerInfo{ID: v.publicID, Server: v.server, Station: v.st.id, Mount: Mount, Kind: v.kind, IP: v.access.SrcIP, Agent: v.agent,
 				Player: c.Player, Device: c.Device, Place: v.where, Since: v.started, Bytes: v.bytes})
 		}
 	}

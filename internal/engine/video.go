@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"rootstation.com/broadcast-server/internal/config"
+	"rootstation.com/broadcast-server/internal/events"
 	"rootstation.com/broadcast-server/internal/videolink"
 )
 
@@ -29,10 +30,14 @@ import (
 type video struct {
 	stations atomic.Pointer[map[string]*config.Station]
 	proxy    *httputil.ReverseProxy
+	forEdges *httputil.ReverseProxy // requests of edge servers
+	edge     videoEdge              // on an edge server
+	flow     flow
 	client   *http.Client
 	err      atomic.Pointer[string] // the RTMP port cannot be opened
 
 	ports []net.Listener // guarded by Engine.applyMu
+	srt   []*srtPort     // likewise
 
 	mu     sync.Mutex
 	conns  map[net.Conn]struct{} // of encoders
@@ -47,6 +52,7 @@ func (p *bufferPool) Put(b []byte) { p.Pool.Put(&b) }
 func (v *video) init(e *Engine) {
 	v.stations.Store(&map[string]*config.Station{})
 	v.conns = map[net.Conn]struct{}{}
+	v.edge.init()
 	t := &http.Transport{MaxIdleConnsPerHost: 256, IdleConnTimeout: time.Minute, ResponseHeaderTimeout: 20 * time.Second, DisableCompression: true,
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "unix", filepath.Join(e.cfg.VideoDir, videolink.PublicSocket))
@@ -70,6 +76,8 @@ func (v *video) init(e *Engine) {
 			if isSecure(p.In) {
 				h.Set(videolink.SecureHeader, "1")
 			}
+			h.Del(videolink.EdgeHeader)
+			h.Set(videolink.EdgesHeader, e.videoEdges())
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			w.(*recorder).quiet = false // the video service has not written a record
@@ -80,6 +88,41 @@ func (v *video) init(e *Engine) {
 			http.Error(w, "the video service is not reachable", http.StatusBadGateway)
 		},
 	}
+	edges := *v.proxy
+	edges.Rewrite = func(p *httputil.ProxyRequest) { // the edge says itself who its visitor is
+		p.SetURL(&url.URL{Scheme: "http", Host: "video"})
+		p.Out.URL.Path, p.Out.URL.RawPath = strings.TrimPrefix(p.In.URL.Path, "/v1/video"), ""
+		p.Out.Header.Del("Authorization")
+		p.Out.Header.Set(videolink.EdgeHeader, p.In.Context().Value(edgeKey{}).(string))
+	}
+	v.forEdges = &edges
+}
+
+type edgeKey struct{} // id of the edge server that asks
+
+// serveEdgeVideo passes on what an edge server asks about video.
+func (e *Engine) serveEdgeVideo(w http.ResponseWriter, r *http.Request) {
+	id, ok := e.edgeAuth(w, r)
+	if !ok {
+		return
+	}
+	if e.cfg.VideoDir == "" {
+		http.NotFound(w, r)
+		return
+	}
+	setTimes(w, e.requestTime)
+	rec := &recorder{ResponseWriter: w, access: &events.Access{}}
+	defer func() { e.video.flow.bytes.Add(rec.bytes) }()
+	e.video.forEdges.ServeHTTP(rec, r.WithContext(context.WithValue(r.Context(), edgeKey{}, id)))
+}
+
+// videoEdges are the addresses that the player may be sent to.
+func (e *Engine) videoEdges() string {
+	var list []string
+	for _, x := range e.snap.Load().Cluster.Edges {
+		list = append(list, x.URL)
+	}
+	return strings.Join(list, " ")
 }
 
 // applyVideo is called with applyMu held.
@@ -91,18 +134,29 @@ func (e *Engine) applyVideo(s *config.Snapshot) {
 		}
 	}
 	e.video.stations.Store(&list)
-	if !e.running || e.cfg.VideoDir == "" {
+	if !e.running || e.cfg.VideoDir == "" || e.cfg.Edge { // encoders connect to the main server
 		return
 	}
 	switch v := &e.video; {
-	case len(list) > 0 && len(v.ports) == 0:
+	case len(list) > 0 && len(v.ports)+len(v.srt) == 0:
 		v.err.Store(nil)
+		fail := func(err error) {
+			msg := err.Error()
+			v.err.Store(&msg)
+			slog.Error("the port for video encoders cannot be opened", "err", err)
+		}
+		for _, addr := range e.cfg.SRTListen {
+			p, err := e.listenSRT(addr)
+			if err != nil {
+				fail(err)
+				continue
+			}
+			v.srt = append(v.srt, p)
+		}
 		for _, addr := range e.cfg.RTMPListen {
 			ln, err := net.Listen("tcp", addr)
 			if err != nil {
-				msg := err.Error()
-				v.err.Store(&msg)
-				slog.Error("the port for video encoders cannot be opened", "err", err)
+				fail(err)
 				continue
 			}
 			v.ports = append(v.ports, ln)
@@ -113,7 +167,10 @@ func (e *Engine) applyVideo(s *config.Snapshot) {
 		for _, ln := range v.ports {
 			ln.Close()
 		}
-		v.ports = nil
+		for _, p := range v.srt {
+			p.close()
+		}
+		v.ports, v.srt = nil, nil
 	}
 }
 
@@ -191,14 +248,22 @@ func (v *video) close() {
 // routeVideo passes on requests for video stations.
 func (e *Engine) routeVideo(w *recorder, r *http.Request) bool {
 	list := *e.video.stations.Load()
-	if len(list) == 0 || e.cfg.VideoDir == "" {
+	if len(list) == 0 || e.cfg.VideoDir == "" && !e.cfg.Edge {
 		return false
 	}
-	id, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	id, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 	if id != "video-assets" && list[strings.ToLower(id)] == nil {
 		return false
 	}
+	if e.cfg.Edge {
+		e.serveVideoEdge(w, r, strings.ToLower(id))
+		return true
+	}
+	if rest == "live.m3u8" && e.redirectVideo(w, r, strings.ToLower(id)) {
+		return true
+	}
 	w.quiet = true // the video service writes the record
+	defer func() { e.video.flow.bytes.Add(w.bytes) }()
 	e.video.proxy.ServeHTTP(w, r)
 	return true
 }
@@ -232,6 +297,16 @@ func (e *Engine) VideoAddr() string {
 		return ""
 	}
 	return e.video.ports[0].Addr().String()
+}
+
+// SRTAddr is the same for SRT.
+func (e *Engine) SRTAddr() string {
+	e.applyMu.Lock()
+	defer e.applyMu.Unlock()
+	if len(e.video.srt) == 0 {
+		return ""
+	}
+	return e.video.srt[0].u.LocalAddr().String()
 }
 
 // SecureAddr is the first HTTPS address.

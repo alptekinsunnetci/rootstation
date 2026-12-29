@@ -301,6 +301,10 @@ type edgeReport struct {
 	Stopping  bool        `json:"stopping,omitempty"`
 	Listeners int64       `json:"listeners"`
 	Mounts    []edgeMount `json:"mounts"`
+
+	Video     bool  `json:"video,omitempty"` // it can pass on video
+	Viewers   int64 `json:"viewers,omitempty"`
+	VideoMbps int64 `json:"video_mbps,omitempty"`
 }
 
 type edgeMount struct {
@@ -322,7 +326,8 @@ func (e *Engine) report(ctx context.Context) error {
 	if o == nil {
 		return nil
 	}
-	r := edgeReport{Started: e.started, Stopping: e.closing.Load(), Version: Version, Listeners: e.metrics.listeners.Load()}
+	r := edgeReport{Started: e.started, Stopping: e.closing.Load(), Version: Version, Listeners: e.metrics.listeners.Load(),
+		Video: true, Viewers: e.video.edge.count(), VideoMbps: e.video.flow.mbps.Load()}
 	for _, m := range *e.order.Load() {
 		m.mu.Lock()
 		if m.joined > 0 {

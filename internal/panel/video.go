@@ -68,9 +68,10 @@ func (s *Server) videoStatus() *engineStatus {
 // engine that does not know video yet gets nothing it would refuse.
 func engineSnapshot(all *config.Snapshot, video bool) *config.Snapshot {
 	s := *all
-	s.Limits.MaxViewers, s.Limits.VideoMbps = 0, 0
+	s.Limits.MaxViewers = 0 // the video service counts them
 	s.Stations = slices.Clone(all.Stations)
 	if !video {
+		s.Limits.VideoMbps = 0
 		s.Stations = slices.DeleteFunc(s.Stations, func(st config.Station) bool { return st.IsVideo() })
 	}
 	for i := range s.Stations {
@@ -125,7 +126,9 @@ func (s *Server) videoListeners(ctx context.Context, station string) []engineLis
 		slog.Warn("viewers of the video service", "err", err)
 	}
 	for i := range list {
-		list[i].Server = s.cfg.ServerID
+		if list[i].Server == "" {
+			list[i].Server = s.cfg.ServerID
+		}
 	}
 	return list
 }

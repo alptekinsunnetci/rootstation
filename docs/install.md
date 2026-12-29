@@ -14,6 +14,7 @@
 | 80 | Let's Encrypt, and redirection to HTTPS |
 | 8000 | Encoders and old players without TLS. Close it if you do not need it. |
 | 1935 | Encoders of [video stations](video.md) that cannot use TLS. Not needed for OBS. |
+| 9000 UDP | Encoders of video stations that use [SRT](video.md#srt) |
 | 8444 | Only with [several servers](cluster.md), and only for those servers |
 
 The engine uses the network of the host directly, so other programs must not occupy these ports.

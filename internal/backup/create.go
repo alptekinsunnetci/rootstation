@@ -48,7 +48,7 @@ type Sources struct {
 // EnvNames are the settings of .env that a restored installation needs.
 var EnvNames = []string{"COMPOSE_PROFILES", "COMPOSE_FILE", "IMAGE_PREFIX", "VERSION", "STREAM_DOMAIN", "PANEL_DOMAIN", "ACME_EMAIL", "SERVER_ID", "SETUP_CODE",
 	"POSTGRES_PASSWORD", "CLICKHOUSE_PASSWORD", "CLICKHOUSE_VERSION", "ARCHIVE_TOKEN", "ARCHIVE_URL", "ARCHIVE_TIMEZONE", "NTP_SERVER", "PANEL_BIND",
-	"SOURCE_CODE_URL", "MAX_ENCODERS", "BACKUP_DAYS", "BACKUP_DIR"}
+	"SOURCE_CODE_URL", "MAX_ENCODERS", "BACKUP_DAYS", "BACKUP_DIR", "RECORD_DIR", "MAX_TRANSCODERS", "FORWARD_PRIVATE"}
 
 // create writes the backup called name to dir. locked runs its argument while
 // nobody changes the statistics.

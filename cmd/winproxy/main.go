@@ -7,6 +7,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"strings"
@@ -32,34 +33,53 @@ func (r *rules) Set(s string) error {
 	return nil
 }
 
-func (r rules) open() (lns []net.Listener, err error) {
-	for _, x := range r {
+// start opens all ports and passes on what arrives there.
+func start(tcp, udp rules) (ports []io.Closer, err error) {
+	defer func() {
+		if err != nil {
+			stop(ports)
+		}
+	}()
+	for _, x := range tcp {
 		ln, err := net.Listen("tcp", x[0])
 		if err != nil {
-			for _, l := range lns {
-				l.Close()
-			}
-			return nil, err
+			return ports, err
 		}
-		lns = append(lns, ln)
+		ports = append(ports, ln)
+		go forward.Serve(ln, x[1])
 	}
-	return lns, nil
+	for _, x := range udp {
+		a, err := net.ResolveUDPAddr("udp", x[0])
+		if err != nil {
+			return ports, err
+		}
+		u, err := net.ListenUDP("udp", a)
+		if err != nil {
+			return ports, err
+		}
+		ports = append(ports, u)
+		go forward.ServeUDP(u, x[1])
+	}
+	return ports, nil
 }
 
-type service struct{ rules rules }
+func stop(ports []io.Closer) {
+	for _, p := range ports {
+		p.Close()
+	}
+}
+
+type service struct{ tcp, udp rules }
 
 func (s service) Execute(_ []string, req <-chan svc.ChangeRequest, st chan<- svc.Status) (bool, uint32) {
 	st <- svc.Status{State: svc.StartPending}
-	lns, err := s.rules.open()
+	ports, err := start(s.tcp, s.udp)
 	if err != nil {
 		if l, lerr := eventlog.Open(name); lerr == nil {
 			l.Error(1, err.Error())
 			l.Close()
 		}
 		return true, 1
-	}
-	for i, ln := range lns {
-		go forward.Serve(ln, s.rules[i][1])
 	}
 	const accepts = svc.AcceptStop | svc.AcceptShutdown
 	st <- svc.Status{State: svc.Running, Accepts: accepts}
@@ -69,9 +89,7 @@ func (s service) Execute(_ []string, req <-chan svc.ChangeRequest, st chan<- svc
 			st <- r.CurrentStatus
 		case svc.Stop, svc.Shutdown:
 			st <- svc.Status{State: svc.StopPending}
-			for _, ln := range lns {
-				ln.Close()
-			}
+			stop(ports)
 			return false, 0
 		}
 	}
@@ -79,27 +97,26 @@ func (s service) Execute(_ []string, req <-chan svc.ChangeRequest, st chan<- svc
 }
 
 func main() {
-	var r rules
+	var r, u rules
 	flag.Var(&r, "forward", "LISTEN=TARGET, for example 0.0.0.0:443=127.0.0.1:18443 (repeatable)")
+	flag.Var(&u, "forward-udp", "the same for UDP, for example 0.0.0.0:9000=127.0.0.1:19000 (repeatable)")
 	flag.Parse()
-	if len(r) == 0 {
+	if len(r)+len(u) == 0 {
 		log.Fatal("nothing to do, see -help")
 	}
 	if ok, err := svc.IsWindowsService(); err != nil {
 		log.Fatal(err)
 	} else if ok {
-		if err := svc.Run(name, service{r}); err != nil {
+		if err := svc.Run(name, service{r, u}); err != nil {
 			log.Fatal(err)
 		}
 		return
 	}
-	lns, err := r.open()
-	if err != nil {
+	if _, err := start(r, u); err != nil {
 		log.Fatal(err)
 	}
-	for i, ln := range lns {
-		log.Printf("%s -> %s", r[i][0], r[i][1])
-		go forward.Serve(ln, r[i][1])
+	for _, x := range append(r, u...) {
+		log.Printf("%s -> %s", x[0], x[1])
 	}
 	select {}
 }

@@ -34,7 +34,8 @@ type request struct {
 	access events.Access
 	status int
 	bytes  int64
-	quiet  bool // a session writes the record
+	quiet  bool   // a session writes the record
+	edge   string // the edge server that asks, or empty
 }
 
 type counter struct {
@@ -91,12 +92,12 @@ func (s *Service) publicHandler() http.Handler {
 			return
 		}
 		client, err := netip.ParseAddrPort(hr.Header.Get(videolink.ClientHeader))
-		if err != nil {
+		if err != nil && hr.Header.Get(videolink.EdgeHeader) == "" {
 			http.Error(w, "this socket is for the engine", http.StatusForbidden)
 			return
 		}
 		server, _ := netip.ParseAddrPort(hr.Header.Get(videolink.ServerHeader))
-		r := &request{Request: hr, client: client}
+		r := &request{Request: hr, client: client, edge: hr.Header.Get(videolink.EdgeHeader)}
 		r.access = events.Access{ServerID: s.cfg.ServerID, ID: newID(), Phase: "open", Service: events.ServiceHTTP, Method: hr.Method, URL: hr.URL.EscapedPath(), Status: http.StatusOK,
 			SrcIP: client.Addr().Unmap().String(), SrcPort: client.Port(), Start: time.Now().UTC()}
 		if server.IsValid() {
@@ -106,6 +107,13 @@ func (s *Service) publicHandler() http.Handler {
 			r.access.URL = r.access.URL[:512]
 		}
 		cw := &counter{ResponseWriter: w, r: r}
+		if r.edge != "" {
+			if path, ok := strings.CutPrefix(hr.URL.Path, videolink.EdgePath); ok {
+				s.edgeRequest(cw, r, path)
+				return
+			}
+			r.access.ServerID = r.edge
+		}
 		defer func() { s.logRequest(r) }()
 		s.route(cw, r)
 	})
@@ -256,14 +264,10 @@ func (s *Service) hls(w *counter, r *request, st *station, path string) {
 		s.recordingFile(w, r, st, sid, quality, file)
 		return
 	}
-	live := st.live
-	if quality != mainQuality {
-		q := st.ladder.find(quality)
-		if q == nil {
-			gone(w)
-			return
-		}
-		live = q.live
+	live := st.quality(quality)
+	if live == nil {
+		gone(w)
+		return
 	}
 	v, err := s.touch(r, st, sid, "video")
 	if err != nil {
@@ -273,6 +277,22 @@ func (s *Service) hls(w *counter, r *request, st *station, path string) {
 	}
 	r.quiet = !s.snap.Load().Limits.LogHLSRequests
 	defer func() { s.sent(v, st, r.bytes) }()
+	s.liveFile(w, r, st, live, file)
+}
+
+// quality returns the stream with that name, or nil.
+func (st *station) quality(name string) *av.Live {
+	if name == mainQuality {
+		return st.live
+	}
+	if q := st.ladder.find(name); q != nil {
+		return q.live
+	}
+	return nil
+}
+
+// liveFile serves one piece of a stream.
+func (s *Service) liveFile(w *counter, r *request, st *station, live *av.Live, file string) {
 	switch {
 	case file == "media.m3u8" || file == "low.m3u8":
 		s.playlist(w, r, st, live, file == "low.m3u8" && st.cfg.Load().Video.LowLatency)

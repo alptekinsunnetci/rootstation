@@ -35,6 +35,9 @@ export function archiveWarning(code: string): string {
 /** videoProblem explains why the last encoder of a video station was refused or cut off. */
 export function videoProblem(code: string, limit: number): string {
   const texts: Record<string, string> = {
+    wrong_passphrase: t('An encoder used a wrong SRT passphrase.'),
+    srt_open: t('An encoder sent by SRT without the passphrase. Use the whole address from this page.'),
+    srt_off: t('An encoder tried to send by SRT, which is switched off for this station.'),
     wrong_key: t('An encoder used a wrong stream key.'),
     blocked: t('Too many wrong keys came from the address of an encoder. It can try again in some minutes.'),
     busy: t('The server was too busy to check the key.'),
@@ -66,3 +69,16 @@ export const qualityProblem = (code: string): string =>
   code === 'slow'
     ? t('The server is too busy to make the smaller qualities. It tries again in a minute; the main quality is not affected.')
     : t('The smaller qualities cannot be made now. The server tries again; the main quality is not affected.')
+
+/** targetProblem explains why another platform does not get the stream. */
+export function targetProblem(code: string): string {
+  const texts: Record<string, string> = {
+    address: t('This address cannot be used.'),
+    refused: t('The platform does not take the stream. Check the stream key.'),
+    unreachable: t('The platform cannot be reached.'),
+    lost: t('The platform ended the connection. The server tries again.'),
+    slow: t('The line to the platform is too slow. The server tries again.'),
+    service: t('The service for other platforms does not run.'),
+  }
+  return texts[code] ?? code
+}

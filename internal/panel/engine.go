@@ -60,6 +60,9 @@ type engineMount struct {
 	QualityKbps    int    `json:"quality_kbps,omitempty"`
 	QualityProblem string `json:"quality_problem,omitempty"`
 
+	Line    *videoLine    `json:"line,omitempty"`    // of SRT
+	Targets []targetState `json:"targets,omitempty"` // other platforms
+
 	Recording     bool          `json:"recording,omitempty"`
 	RecordProblem *videoProblem `json:"record_problem,omitempty"`
 	Watching      int           `json:"recording_viewers,omitempty"`
@@ -69,6 +72,22 @@ type engineMount struct {
 type videoProblem struct {
 	At   time.Time `json:"at"`
 	Code string    `json:"code"`
+}
+
+type videoLine struct {
+	RTT     float64 `json:"rtt_ms"`
+	Latency int64   `json:"latency_ms"`
+	Packets int64   `json:"packets"`
+	Again   int64   `json:"repeated"`
+	Lost    int64   `json:"lost"`
+}
+
+type targetState struct {
+	ID      string    `json:"id"`
+	State   string    `json:"state"`
+	Since   time.Time `json:"since"`
+	Problem string    `json:"problem,omitempty"`
+	Detail  string    `json:"detail,omitempty"`
 }
 
 type engineEncoder struct {
@@ -96,6 +115,7 @@ type engineStatus struct {
 	Edges         []engineEdge         `json:"edges"`
 	Mounts        []engineMount        `json:"mounts"`
 	Video         bool                 `json:"video"`       // the engine can pass video on
+	Viewers       int64                `json:"viewers"`     // of video, on an edge server
 	VideoError    *string              `json:"video_error"` // the port for encoders is not open
 	Mbps          int64                `json:"mbps"`        // of the video service
 }

@@ -37,6 +37,37 @@ shows why an encoder was refused or cut off.
 If a second encoder connects with the right key, it replaces the first one. When the encoder drops out, viewers
 see the last picture and go on by themselves when it is back within 30 seconds.
 
+### SRT
+
+SRT is better than RTMP over mobile data and long distances, because what is lost on the way is sent again. Many mobile
+encoders and hardware devices know it, OBS Studio too. On the page **Connection** click **Make SRT address**. It is shown
+once and contains the passphrase:
+
+`srt://stream.example.com:9000?streamid=tv1&passphrase=…`
+
+- In OBS Studio enter it as **Server** and leave the stream key empty.
+- Devices with separate fields need host, port 9000, mode *caller*, stream ID (the id of the station) and passphrase.
+- The stream must be MPEG-TS with H.264 and AAC, as most devices send it. It is always encrypted; without a passphrase nobody is let in.
+- Open port **9000 UDP** to the internet. The server listens there only while there is a video station.
+
+The server waits at least 1 second, and up to 8 if the encoder asks for it (`latency`), for what was lost. This costs no
+delay while nothing is missing. The page of the station shows how much was lost and sent again. In our test with 10 % loss
+in both directions the picture was complete.
+
+## Other platforms
+
+On the page **Platforms** you can add up to five other platforms, such as YouTube, Twitch or Facebook. You send your stream only
+once, to this server, and it passes it on. Enter the server address and the stream key that the platform shows you.
+
+- The platforms get the picture exactly as the encoder sends it. Mind their limits for bit rate and size.
+- Sending begins and ends with your broadcast. If the encoder drops out, the platforms get the [backup video](#backup-video), too.
+- When a platform drops the connection, the server tries again after 5 seconds, then less often, at least once a minute.
+  This never holds up your own viewers.
+- Every platform needs the bit rate of the stream once more on the line of the server. It does not count for the traffic quota of the station.
+- The keys are encrypted in the database and are never shown again.
+
+We have tried this between our own servers and with ffmpeg, but not with accounts at YouTube, Twitch or Facebook.
+
 ## Backup video
 
 On the page **Connection** you can upload a video or a picture, for example with "We will be right back". Viewers see it in a
@@ -118,4 +149,14 @@ viewers of the server and of each station.
 Viewers appear in the same statistics, reports, access log and [5651 archive](5651.md) as listeners, with the same
 [retention times](privacy.md). Blocked addresses can neither send nor watch.
 
-Video runs on the main server only. [Edge servers](cluster.md) pass on radio stations.
+## Several servers
+
+[Edge servers](cluster.md) pass on video, too. The encoder sends to the main server, and viewers get their addresses from it as
+always. An edge fetches every piece of the stream once and gives it to all of its viewers. In our test 30 viewers on an edge
+received 25.5 MB while the main server sent 0.85 MB.
+
+- Pages, recordings and pictures always come from the main server. Only the live stream goes through the edges.
+- Limits, statistics and records are kept on the main server for all viewers. It needs a small part of its line for this.
+- The highest traffic of video in the settings applies to every server for itself.
+- When an edge fails, the player goes to another server by itself. In our test with containers on one computer the picture stood still for 3 seconds,
+  whether the edge was killed or had hung.

@@ -31,6 +31,7 @@ services:
       SERVER_HOSTNAME: ${STREAM_DOMAIN:-}
       VIDEO_DIR: /run/rootstation-video
       RTMP_LISTEN: ":1935" # for video encoders; open only while there are video stations
+      SRT_LISTEN: ":9000" # the same, UDP
       SOURCE_CODE_URL: ${SOURCE_CODE_URL:-https://github.com/alptekinsunnetci/rootstation}
     volumes:
       - ./deploy/engine.json:/etc/rootstation/engine.json:ro
@@ -59,6 +60,7 @@ services:
       - ${RECORD_DIR:-recordings}:/var/lib/rootstation-recordings
       - video-run:/run/rootstation-video
       - transcode-run:/run/rootstation-transcode
+      - forward-run:/run/rootstation-forward
       - media:/var/lib/rootstation-media:ro
 
   # Makes the smaller qualities of video stations. It decodes what strangers
@@ -75,6 +77,21 @@ services:
       MAX_TRANSCODERS: ${MAX_TRANSCODERS:-} # empty: 1 per 4 processor cores
     volumes:
       - transcode-run:/run/rootstation-transcode
+
+  # Sends the streams of video stations on to other platforms, if their owners
+  # want that. It reaches the internet, but no private network.
+  forward:
+    <<: [*common, *locked]
+    image: ${IMAGE_PREFIX:-localhost/rootstation-}video:${VERSION:-local}
+    command: ["forward"]
+    networks: [outside]
+    cpu_shares: 256
+    oom_score_adj: 800
+    healthcheck: { disable: true }
+    environment:
+      FORWARD_PRIVATE: ${FORWARD_PRIVATE:-} # 1: also to addresses in private networks
+    volumes:
+      - forward-run:/run/rootstation-forward
 
   panel:
     <<: [*common, *locked]
@@ -205,6 +222,7 @@ volumes:
   video-data:
   video-run:
   transcode-run:
+  forward-run:
   recordings:
   panel-data:
   media:

@@ -28,9 +28,19 @@ export interface Live {
   qualities?: number[]
   quality_kbps?: number
   quality_problem?: string
+  line?: { rtt_ms: number; latency_ms: number; packets: number; repeated: number; lost: number }
+  targets?: { id: string; state: string; since: string; problem?: string; detail?: string }[]
   recording?: boolean
   record_problem?: { at: string; code: string }
   recording_viewers?: number
+}
+
+/** Another platform that gets the stream of a video station. */
+export interface VideoTarget {
+  id: string
+  name: string
+  url: string
+  enabled: boolean
 }
 
 export interface Recording {
@@ -96,6 +106,8 @@ export interface Station {
   mounts: Mount[]
   /** The state and settings of a video station. */
   live?: Live | null
+  srt?: boolean
+  targets?: VideoTarget[]
   video?: { low_latency?: boolean; record?: boolean; publish?: boolean; keep_days?: number; record_gb?: number; qualities?: number[]; backup_minutes?: number }
   backup_file: {
     name: string
@@ -103,7 +115,7 @@ export interface Station {
     uploaded_at: string
     variants: { codec: string; sample_rate: number; channels: number; bitrate_kbps: number; status: string; error?: string; seconds: number }[] | null
   } | null
-  connection?: { host: string; port: number; tls: boolean; plain_port: number; public_url: string; rtmp_port: number }
+  connection?: { host: string; port: number; tls: boolean; plain_port: number; public_url: string; rtmp_port: number; srt_port: number }
 }
 
 export interface Group {

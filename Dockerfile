@@ -37,7 +37,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -o /out/ ./cmd/... && setcap cap_net_bind_service=+ep /out/engine
 # New volumes take over owner and mode of these directories.
 RUN for d in rootstation rootstation-panel rootstation-video rootstation-recordings rootstation-media rootstation-archive rootstation-backup; do mkdir -p -m 700 /rootfs/var/lib/$d; done && \
-    mkdir -p -m 750 /rootfs/run/rootstation /rootfs/run/rootstation-media /rootfs/run/rootstation-video /rootfs/run/rootstation-transcode && chmod 750 /rootfs/var/lib/rootstation-media && \
+    mkdir -p -m 750 /rootfs/run/rootstation /rootfs/run/rootstation-media /rootfs/run/rootstation-video /rootfs/run/rootstation-transcode /rootfs/run/rootstation-forward && chmod 750 /rootfs/var/lib/rootstation-media && \
     mkdir -m 700 /rootfs/backups && \
     (cd /rootfs/var/lib/rootstation-media && mkdir -m 750 fallback geo uploads) && chown -R 10001:10001 /rootfs/backups /rootfs/var/lib /rootfs/run/rootstation* && mkdir -p -m 1777 /rootfs/tmp
 

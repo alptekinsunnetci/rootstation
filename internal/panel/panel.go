@@ -382,6 +382,11 @@ func (s *Server) Handler() http.Handler {
 	user("DELETE /api/v1/stations/{id}/recordings/{recording}", (*call).recordingDelete)
 	user("GET /api/v1/stations/{id}/recordings/{recording}/file", (*call).recordingFile)
 	user("PUT /api/v1/stations/{id}/page", (*call).stationPage)
+	user("POST /api/v1/stations/{id}/srt", (*call).srtCreate)
+	user("DELETE /api/v1/stations/{id}/srt", (*call).srtDelete)
+	user("POST /api/v1/stations/{id}/targets", (*call).targetCreate)
+	user("PUT /api/v1/stations/{id}/targets/{target}", (*call).targetUpdate)
+	user("DELETE /api/v1/stations/{id}/targets/{target}", (*call).targetDelete)
 
 	user("GET /api/v1/stations/{id}/report", (*call).reportStation)
 	user("GET /api/v1/stations/{id}/timeline", (*call).timeline)

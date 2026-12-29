@@ -95,8 +95,8 @@ func (e *Engine) openCluster() {
 		e.clusterOpen = true
 		e.clusterAddrs = append(e.clusterAddrs, ln.Addr())
 		slog.Info("cluster port open", "addr", ln.Addr().String())
-		e.serve(&listener{Listener: ln, tls: tc, max: 2000, open: &e.metrics.clusterConns, refused: &e.metrics.refused,
-			perIP: 200, ips: &e.metrics.clusterAddresses}, e.clusterHandler())
+		e.serve(&listener{Listener: ln, tls: tc, max: 4000, open: &e.metrics.clusterConns, refused: &e.metrics.refused,
+			perIP: 1000, ips: &e.metrics.clusterAddresses}, e.clusterHandler())
 	}
 }
 
@@ -114,6 +114,7 @@ func (e *Engine) clusterHandler() http.Handler {
 			e.serveRelay(w, r, func() bool { return e.edgeByToken(t) == id })
 		}
 	})
+	mux.HandleFunc("/v1/video/", e.serveEdgeVideo)
 	mux.HandleFunc("POST /v1/edge/report", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := e.edgeAuth(w, r)
 		if !ok {
@@ -222,6 +223,7 @@ func (e *Engine) edgeReported(id string, rep edgeReport) edgeAnswer {
 			left = x.MaxListeners
 		}
 	}
+	rep.Viewers = min(max(rep.Viewers, 0), 1_000_000)
 	for i := range rep.Mounts { // a broken edge must not close the stations everywhere
 		x := &rep.Mounts[i]
 		x.Now = min(max(x.Now, 0), left)
@@ -347,6 +349,8 @@ func (e *Engine) watchEdges() {
 type target struct {
 	id, url string
 	load    float64
+	video   bool // it can pass on video
+	mbps    int64
 }
 
 // targets lists the servers for a new listener, the best one first. An empty
@@ -370,14 +374,14 @@ func (e *Engine) targets() (list []target) {
 		if x.Paused || st == nil || time.Since(st.seen) > reportValid {
 			continue
 		}
-		n := st.report.Listeners + st.assigned
+		n := st.report.Listeners + st.report.Viewers + st.assigned
 		if x.MaxListeners > 0 && n >= int64(x.MaxListeners) {
 			continue
 		}
-		list = append(list, target{x.ID, x.URL, load(n, x.MaxListeners)})
+		list = append(list, target{x.ID, x.URL, load(n, x.MaxListeners), st.report.Video, st.report.VideoMbps})
 	}
 	if limit := e.snap.Load().Limits.MaxListeners; len(list) > 0 && c.MainServes && (limit <= 0 || e.metrics.listeners.Load() < int64(limit)) {
-		list = append(list, target{"", "", load(e.metrics.listeners.Load(), limit)})
+		list = append(list, target{load: load(e.metrics.listeners.Load(), limit)})
 	}
 	if len(list) > 1 { // equal servers take turns
 		n, _ := rand.Int(rand.Reader, big.NewInt(int64(len(list))))
@@ -455,6 +459,7 @@ type edgeStatus struct {
 	Online    bool      `json:"online"`
 	Seen      time.Time `json:"seen,omitzero"`
 	Listeners int64     `json:"listeners"`
+	Viewers   int64     `json:"viewers"`
 }
 
 func (e *Engine) edgeStatus() []edgeStatus {
@@ -464,7 +469,7 @@ func (e *Engine) edgeStatus() []edgeStatus {
 	for _, x := range e.snap.Load().Cluster.Edges {
 		s := edgeStatus{ID: x.ID}
 		if st := e.edges.byID[x.ID]; st != nil {
-			s.Seen, s.Online, s.Listeners = st.seen, time.Since(st.seen) <= reportValid, st.report.Listeners
+			s.Seen, s.Online, s.Listeners, s.Viewers = st.seen, time.Since(st.seen) <= reportValid, st.report.Listeners, st.report.Viewers
 		}
 		out = append(out, s)
 	}

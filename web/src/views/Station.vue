@@ -16,6 +16,7 @@ import Listeners from './station/Listeners.vue'
 import Mounts from './station/Mounts.vue'
 import Page from './station/Page.vue'
 import Settings from './station/Settings.vue'
+import Platforms from './station/Platforms.vue'
 import Recordings from './station/Recordings.vue'
 import Songs from './station/Songs.vue'
 import Statistics from './station/Statistics.vue'
@@ -28,7 +29,7 @@ const { error, refresh } = usePoll(async (signal) => (s.value = await get<Statio
 
 const both: Record<string, Component> = { listeners: Listeners, statistics: Statistics, page: Page, settings: Settings }
 const radio: Record<string, Component> = { ...both, mounts: Mounts, songs: Songs }
-const tv: Record<string, Component> = { ...both, recordings: Recordings }
+const tv: Record<string, Component> = { ...both, recordings: Recordings, platforms: Platforms }
 const video = computed(() => !!s.value && isVideo(s.value))
 const view = computed(() => (video.value ? tv : radio)[String(route.params.tab)] ?? (video.value ? VideoConnect : Connect))
 </script>

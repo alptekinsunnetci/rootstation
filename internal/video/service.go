@@ -46,6 +46,7 @@ type Config struct {
 	GeoDir       string
 	RecordDir    string // recordings; empty: a folder in DataDir
 	TranscodeDir string // socket of the transcoder; empty: no smaller qualities and pictures
+	ForwardDir   string // socket of the forwarder to other platforms
 	SourceURL    string
 
 	SourceTimeout time.Duration // an encoder that is silent for so long is gone
@@ -74,6 +75,7 @@ type Service struct {
 	viewers viewers
 	metrics counters
 	rate    rate
+	lineOut atomic.Int64 // bytes that left this service; viewers on edge servers get theirs from there
 
 	servers []*http.Server
 	lns     []net.Listener
@@ -219,7 +221,7 @@ func (s *Service) apply(snap *config.Snapshot) {
 		st := old[c.ID]
 		if st == nil {
 			st = s.newStation(c)
-		} else if before := st.cfg.Swap(c); before.SourcePasswordHash != c.SourcePasswordHash {
+		} else if before := st.cfg.Swap(c); before.SourcePasswordHash != c.SourcePasswordHash || before.Video.SRTPassphrase != c.Video.SRTPassphrase {
 			st.kick("new_key") // whoever had the old key may have to be locked out
 		}
 		now[c.ID] = st
@@ -269,6 +271,11 @@ func (s *Service) Start() error {
 		return err
 	}
 	s.work.Go(func() { s.acceptEncoders(ln) })
+	datagrams, err := listen(videolink.SRTSocket)
+	if err != nil {
+		return err
+	}
+	s.work.Go(func() { s.acceptSRT(datagrams) })
 	s.work.Go(s.tick)
 	s.work.Go(s.cleanRecordings)
 	return nil
@@ -342,7 +349,7 @@ func (s *Service) tick() {
 		case <-s.ctx.Done():
 			return
 		case now := <-t.C:
-			s.rate.note(now, s.metrics.bytesOut.Load())
+			s.rate.note(now, s.lineOut.Load())
 			s.sweep(now.Add(-s.cfg.Idle))
 			for _, st := range *s.stations.Load() {
 				st.tick(now)

@@ -437,6 +437,7 @@ func (e *Engine) Start() error {
 		go e.reportLoop()
 	}
 	go e.expireHLS()
+	go e.videoTick()
 	go e.recordStats()
 	go e.covers.run(e.stop)
 	if e.cfg.Internal != "" {

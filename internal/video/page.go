@@ -24,8 +24,14 @@ var pages = template.Must(template.New("").Funcs(template.FuncMap{
 	},
 }).ParseFS(webFiles, "web/page.html", "web/embed.html", "web/player.html"))
 
-const pageCSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
-	"media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; base-uri 'none'; form-action 'none'"
+// pageCSP allows nothing from elsewhere, except the stream from edge servers.
+func pageCSP(edges string) string {
+	if edges != "" {
+		edges = " " + edges
+	}
+	return "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+		"media-src 'self' blob:" + edges + "; connect-src 'self'" + edges + "; worker-src 'self' blob:; base-uri 'none'; form-action 'none'"
+}
 
 type texts struct {
 	Lang                                                                      string
@@ -101,7 +107,7 @@ func (s *Service) render(w http.ResponseWriter, r *request, st *station, name st
 	}
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Content-Security-Policy", pageCSP)
+	h.Set("Content-Security-Policy", pageCSP(r.Header.Get(videolink.EdgesHeader)))
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("Cache-Control", "no-cache")
 	h.Set("Vary", "Accept-Language")

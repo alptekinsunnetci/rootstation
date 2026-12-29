@@ -57,6 +57,7 @@ type Engine struct {
 	// an engine of an older version would refuse a file that contains them.
 	VideoDir   string   `json:"-"` // folder with its sockets; empty: not installed
 	RTMPListen []string `json:"-"` // opened while there are video stations
+	SRTListen  []string `json:"-"` // likewise, UDP
 
 	// Edge servers relay the streams of the main server.
 	Edge           bool     `json:"edge"`
@@ -242,6 +243,19 @@ type Video struct {
 	// Backup is a prepared video that viewers see while the encoder is gone.
 	Backup        string `json:"backup,omitempty"`
 	BackupMinutes int    `json:"backup_minutes,omitempty"` // for so long at most
+
+	// SRTPassphrase is empty when the station does not take SRT. Encoders name
+	// the station and prove with it that they may send.
+	SRTPassphrase string `json:"srt_passphrase,omitempty"`
+	// Targets are other platforms that get the stream, too.
+	Targets []VideoTarget `json:"targets,omitempty"`
+}
+
+// VideoTarget is another server that takes the stream by RTMP.
+type VideoTarget struct {
+	ID  string `json:"id"`
+	URL string `json:"url"`
+	Key string `json:"key,omitempty"`
 }
 
 // MaxVideoKbps is the largest bit rate that a video station can be allowed.
@@ -448,8 +462,10 @@ func LoadEngine(path string) (*Engine, error) {
 			*p = v
 		}
 	}
-	if v := os.Getenv("RTMP_LISTEN"); v != "" {
-		e.RTMPListen = strings.Split(v, ",")
+	for k, p := range map[string]*[]string{"RTMP_LISTEN": &e.RTMPListen, "SRT_LISTEN": &e.SRTListen} {
+		if v := os.Getenv(k); v != "" {
+			*p = strings.Split(v, ",")
+		}
 	}
 	return e, e.SetDefaults(filepath.Dir(path))
 }

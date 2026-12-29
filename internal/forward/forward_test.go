@@ -93,3 +93,36 @@ func TestServe(t *testing.T) {
 		t.Fatal("the client was not told")
 	}
 }
+
+func TestServeUDP(t *testing.T) {
+	open := func() *net.UDPConn {
+		u, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { u.Close() })
+		u.SetDeadline(time.Now().Add(10 * time.Second))
+		return u
+	}
+	target, front := open(), open()
+	go ServeUDP(front, target.LocalAddr().String())
+	var from [2]netip.AddrPort
+	b := make([]byte, 2000)
+	for i := range 2 {
+		c := open()
+		c.WriteToUDP([]byte("soru"), front.LocalAddr().(*net.UDPAddr))
+		n, via, err := target.ReadFromUDPAddrPort(b)
+		want := string(DatagramHeader(c.LocalAddr().(*net.UDPAddr).AddrPort(), front.LocalAddr().(*net.UDPAddr).AddrPort())) + "soru"
+		if err != nil || string(b[:n]) != want {
+			t.Fatalf("%q, want %q: %v", b[:n], want, err)
+		}
+		from[i] = via
+		target.WriteToUDPAddrPort([]byte("cevap"), via)
+		if n, err := c.Read(b); err != nil || string(b[:n]) != "cevap" {
+			t.Fatal(string(b[:n]), err)
+		}
+	}
+	if from[0] == from[1] {
+		t.Error("two clients look the same")
+	}
+}

@@ -74,6 +74,7 @@ export const stationPages = (id: string, video = false): Page[] => [
   ...(video ? [] : [{ to: `/stations/${id}/mounts`, text: t('Mounts and backup'), icon: 'sound' } satisfies Page]),
   { to: `/stations/${id}/listeners`, text: video ? t('Viewers') : t('Listeners'), icon: video ? 'people' : 'listeners' },
   ...(video ? [{ to: `/stations/${id}/recordings`, text: t('Recordings'), icon: 'video' } satisfies Page] : []),
+  ...(video ? [{ to: `/stations/${id}/platforms`, text: t('Platforms'), icon: 'cloud' } satisfies Page] : []),
   { to: `/stations/${id}/statistics`, text: t('Statistics'), icon: 'chart' },
   ...(video ? [] : [{ to: `/stations/${id}/songs`, text: t('Songs'), icon: 'music' } satisfies Page]),
   { to: `/stations/${id}/page`, text: t('Public page'), icon: 'globe' },

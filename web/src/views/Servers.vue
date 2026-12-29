@@ -22,6 +22,7 @@ interface Server {
   version?: string
   started?: string
   listeners: number
+  viewers: number
   memory_bytes: number
   backlog_bytes: number
   origin_error?: string
@@ -105,7 +106,7 @@ function state(s: Server): [string, string] {
               <template v-if="s.error || s.origin_error"><br /><small class="why">{{ s.error || s.origin_error }}</small></template>
               <template v-if="main && s.version && main.version && s.version !== main.version"><br /><small>{{ t('Different version: {0}', s.version) }}</small></template>
             </td>
-            <td class="n" :data-l="t('Listeners')">{{ s.online ? num(s.listeners) : '–' }}<small v-if="s.max_listeners"> / {{ num(s.max_listeners) }}</small></td>
+            <td class="n" :data-l="t('Listeners')">{{ s.online ? num(s.listeners) : '–' }}<small v-if="s.max_listeners"> / {{ num(s.max_listeners) }}</small><template v-if="s.online && s.viewers"><br /><small>{{ t('+ {0} viewers', num(s.viewers)) }}</small></template></td>
             <td class="n" :data-l="t('Memory')">{{ s.online ? bytes(s.memory_bytes) : '–' }}</td>
             <td class="n" :data-l="t('Running for')">{{ s.online && s.started ? since(s.started) : '–' }}</td>
             <td class="actions">
@@ -129,7 +130,7 @@ function state(s: Server): [string, string] {
         <label class="field">{{ t('Name') }}<input v-model="f.name" maxlength="100" autocomplete="off" /></label>
         <template v-if="editing === 'new' || editing.edge">
           <label class="field">{{ t('Public address') }}<input v-model="f.public_url" type="url" required placeholder="https://edge1.example.com" /><small>{{ t('Listeners are sent here. The domain must already point to that server; it gets its own certificate.') }}</small></label>
-          <label class="field">{{ t('Most listeners') }}<input v-model.number="f.max_listeners" type="number" min="0" max="1000000" /><small>{{ t('0 means no limit.') }}</small></label>
+          <label class="field">{{ t('Most listeners and viewers') }}<input v-model.number="f.max_listeners" type="number" min="0" max="1000000" /><small>{{ t('0 means no limit.') }}</small></label>
           <label v-if="editing !== 'new'" class="check"><input v-model="f.paused" type="checkbox" />{{ t('Paused: gets no new listeners') }}</label>
         </template>
         <template v-else>

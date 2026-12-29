@@ -28,7 +28,7 @@ logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
 t="docker exec -e RSBS_TEST_DB=postgres://postgres:test@pg/ -e RSBS_TEST_CH=http://default:test@ch:8123/ rsbs-dev"
 docker exec rsbs-dev sh -c 'test -z "$(gofmt -l cmd internal web)" || { gofmt -l cmd internal web; exit 1; }; go vet ./...'
-$t go test -race -timeout 90s $(docker exec rsbs-dev go list ./... | grep -v '/internal/engine$\|/internal/panel$' | tr '\n' ' ') >"$logs/1-units" 2>&1 & p1=$!
+$t go test -race -timeout 90s $(docker exec rsbs-dev go list ./... | grep -v '/internal/engine$\|/internal/panel$\|/internal/video$' | tr '\n' ' ') >"$logs/1-units" 2>&1 & p1=$!
 $t go test -race -timeout 90s -skip FFmpeg ./internal/engine >"$logs/2-engine" 2>&1 & p2=$!
 $t go test -race -timeout 90s ./internal/panel >"$logs/3-panel" 2>&1 & p3=$!
 p4= p5=
@@ -38,5 +38,9 @@ if [ "${1:-}" != quick ]; then
 fi
 bad=0
 for p in $p1 $p2 $p3 $p4 $p5; do wait $p || bad=1; done
+# These encode and play video in real time, so nothing else may run meanwhile.
+skip='^$'
+[ "${1:-}" != quick ] || skip=FFmpeg
+$t go test -race -timeout 150s -skip "$skip" ./internal/video >"$logs/6-video" 2>&1 || bad=1
 grep -hv 'no test files' "$logs"/*
 [ $bad = 0 ] && echo "ALL PASSED" || { echo "FAILED"; exit 1; }

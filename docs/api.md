@@ -30,11 +30,11 @@ the own password and second factor, creating or changing administrator accounts,
 
 | Status | Codes, among others |
 |---|---|
-| 400 | `invalid`, `station_id`, `weak_password`, `reason` (a reason is missing) |
+| 400 | `invalid`, `station_id`, `weak_password`, `reason` (a reason is missing), `target_address`, `target_key` |
 | 401 | not signed in, or the key is wrong or has expired |
 | 403 | `forbidden`, `no_key` |
 | 404 | `not_found`: also for stations of others |
-| 409 | `no_passphrase`, `backup_running`, `exists`, `mount_quota`, `last_mount`, `station_id_used`, `video_station` (radio only), `recording_running`, `no_record_space`, `video_missing`, `video_engine` (the service or engine for video is missing or too old) |
+| 409 | `no_passphrase`, `backup_running`, `exists`, `mount_quota`, `last_mount`, `station_id_used`, `video_station` (radio only), `recording_running`, `no_record_space`, `video_missing`, `video_engine` (the service or engine for video is missing or too old), `too_many_targets` |
 | 429 | `too_many`: too many failed attempts |
 | 502 | `engine`: the streaming engine does not answer |
 
@@ -70,6 +70,9 @@ api PUT /stations/radio1/admin '{"disabled":true,"renditions":[],"quotas":{"max_
 | `PUT /stations/{id}/page` | owner | The public page: `enabled`, `about` (plain text), `links` (up to 12 with `label` and `url`), `no_covers` (do not look up covers of the songs) |
 | `DELETE /stations/{id}` | admin | The id cannot be used again, so that a new station does not inherit old statistics |
 | `POST /stations/{id}/password` | owner | New source password or stream key; the old one stops working at once |
+| `POST /stations/{id}/srt` | owner | Makes a new `passphrase` for [SRT](video.md#srt), shown only now. `DELETE` switches SRT off. |
+| `POST /stations/{id}/targets` | owner | [Another platform](video.md#other-platforms): `name`, `url` (`rtmps://` or `rtmp://`), `key`, `enabled`. The station lists them as `targets`, without keys; their state is in `live.targets`. |
+| `PUT`, `DELETE /stations/{id}/targets/{target}` | owner | An empty `key` keeps the old one, unless `url` changes |
 | `GET /stations/{id}/profile?mount=live` | owner | [Connection profile](encoders.md#connection-profile) |
 | `PUT /stations/{id}/backup-file?name=x.mp3` | owner | The file as the body, up to 200 MB; for a video station a video or a picture, up to 500 MB |
 | `DELETE /stations/{id}/backup-file` | owner | |

@@ -93,7 +93,7 @@ func (e *Engine) internalHandler(trusted bool) http.Handler {
 			"memory_bytes": rss, "events_dropped": e.access.Dropped.Load() + e.stats.Dropped.Load(),
 			"event_write_failures": e.access.WriteFails.Load() + e.stats.WriteFails.Load(),
 			"edge":                 e.cfg.Edge, "fingerprint": e.identity.Fingerprint, "edges": e.edgeStatus(), "origin_error": e.originErr.Load(),
-			"video": e.cfg.VideoDir != "", "video_error": e.video.err.Load(),
+			"video": e.cfg.VideoDir != "" || e.cfg.Edge, "viewers": e.video.edge.count(), "video_error": e.video.err.Load(),
 			"access_backlog_bytes": e.access.Backlog(), "stats_backlog_bytes": e.stats.Backlog(), "archive_unread_bytes": e.access.Unread(ConsumerArchive), "geo_built": e.geo.Built(),
 		})
 	})

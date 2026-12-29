@@ -170,13 +170,18 @@ func (p *Client) wait(tx float64) ([]any, error) {
 		code, _ := info["code"].(string)
 		switch {
 		case name == "_error" && n == tx, name == "onStatus" && info["level"] == "error", name == "close":
-			return nil, fmt.Errorf("the other server refuses the stream: %.200s %.100s", text, code)
+			return nil, &Refusal{fmt.Sprintf("%.200s %.100s", text, code)}
 		case name == "_result" && n == tx && tx != 0, name == "onStatus" && tx == 0 && code == "NetStream.Publish.Start":
 			return args, nil
 		}
 	}
 	return nil, ErrProtocol
 }
+
+// Refusal is the answer of a server that does not take the stream.
+type Refusal struct{ Text string }
+
+func (r *Refusal) Error() string { return "the other server refuses the stream: " + r.Text }
 
 func (p *Client) read() (*Message, error) {
 	for {
@@ -254,6 +259,15 @@ func (p *Client) Send(kind uint8, ms uint32, body []byte, limit time.Duration) e
 		return err
 	}
 	return nil
+}
+
+// Metadata describes the stream. Some platforms want it before the pictures.
+func (p *Client) Metadata(width, height int, fps float64, limit time.Duration) error {
+	o := []pair{{"width", float64(width)}, {"height", float64(height)}, {"videocodecid", float64(7)}, {"audiocodecid", float64(10)}, {"encoder", "rootStation"}}
+	if fps > 0 {
+		o = append(o, pair{"framerate", fps})
+	}
+	return p.Send(TypeData, 0, encodeAMF("@setDataFrame", "onMetaData", o), limit)
 }
 
 // Close ends the stream properly.

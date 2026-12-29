@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/netip"
 	"os"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	"rootstation.com/broadcast-server/internal/config"
 	"rootstation.com/broadcast-server/internal/events"
 	"rootstation.com/broadcast-server/internal/rtmp"
+	"rootstation.com/broadcast-server/internal/srt"
 	"rootstation.com/broadcast-server/internal/stream"
 	"rootstation.com/broadcast-server/internal/videolink"
 )
@@ -60,6 +62,7 @@ type station struct {
 	recording atomic.Bool
 
 	ladder ladder    // smaller qualities
+	others targets   // other platforms
 	fillAt time.Time // when the backup video begins; guarded by mu
 
 	posterAt time.Time // only for tick
@@ -83,6 +86,7 @@ type source struct {
 	encoder string
 	secure  bool
 	via     string
+	srt     *srt.Conn              // nil for other protocols
 	reason  atomic.Pointer[string] // set when somebody ended it
 	done    chan struct{}
 	running atomic.Bool // pictures have arrived
@@ -93,7 +97,7 @@ func (s *Service) newStation(c *config.Station) *station {
 	st.cfg.Store(c)
 	st.rec = newRecorder(st)
 	st.live.Finished = st.rec.add
-	st.ladder.st = st
+	st.ladder.st, st.others.st = st, st
 	return st
 }
 
@@ -139,6 +143,7 @@ func (st *station) remove() {
 	}
 	st.live.Reset()
 	st.ladder.reset()
+	st.others.reset()
 	st.rec.close()
 	st.s.endViewers(st, "station_removed")
 }
@@ -176,8 +181,11 @@ func (st *station) detach(src *source, wait time.Duration) {
 func (st *station) tick(now time.Time) {
 	st.mu.Lock()
 	over := st.src == nil && !st.idle.IsZero() && now.After(st.idle)
-	if over {
+	var last *source
+	if over { // an encoder that comes just now has to wait until everything is tidy
 		st.idle = time.Time{}
+		last = &source{conn: closer(func() {}), done: make(chan struct{})}
+		st.src = last
 	}
 	fill := st.src == nil && !st.fillAt.IsZero() && now.After(st.fillAt)
 	if fill {
@@ -191,8 +199,13 @@ func (st *station) tick(now time.Time) {
 	if over {
 		st.live.Reset()
 		st.ladder.reset()
+		st.others.reset()
 		st.rec.add(nil)
 		st.picture.Store(nil)
+		st.mu.Lock()
+		st.src = nil
+		st.mu.Unlock()
+		close(last.done)
 		slog.Info("the video stream is over", "station", st.id)
 	}
 }
@@ -280,17 +293,30 @@ func (s *Service) handleEncoder(raw net.Conn, introduced func()) {
 		return
 	}
 	introduced()
-	a.Station, a.Mount, a.Account, a.Status = st.id, Mount, st.id+"/source", 200
+	a.Station, a.Mount = st.id, Mount
 	raw.SetDeadline(time.Time{})
 	src := &source{id: newID(), conn: raw, started: time.Now(), encoder: encoderName(p.Encoder), secure: c.Secure, via: "rtmp", done: make(chan struct{})}
 	if !st.attach(src) {
 		p.Refuse("The station is not active.")
 		return
 	}
+	s.serveEncoder(st, src, a, p.Received, func() string {
+		raw.SetWriteDeadline(time.Now().Add(introTime))
+		if p.Allow() != nil {
+			return "client_gone"
+		}
+		return st.receive(raw, p, src)
+	})
+}
+
+// serveEncoder keeps the records of an encoder that is attached. receive reads
+// the stream until it ends and returns why.
+func (s *Service) serveEncoder(st *station, src *source, a events.Access, received func() int64, receive func() string) {
+	a.Account, a.Status = st.id+"/source", 200
 	s.access.Append(a)
 	s.metrics.sources.Add(1)
 	log := slog.With("station", st.id, "source", src.id)
-	log.Info("video encoder connected", "encoder", src.encoder, "encrypted", src.secure)
+	log.Info("video encoder connected", "encoder", src.encoder, "protocol", src.via, "encrypted", src.secure)
 	reason := "client_gone"
 	defer func() {
 		if r := src.reason.Load(); r != nil {
@@ -314,25 +340,30 @@ func (s *Service) handleEncoder(raw net.Conn, introduced func()) {
 		}
 		st.detach(src, wait)
 		s.metrics.sources.Add(-1)
-		a.Phase, a.End, a.BytesReceived, a.Reason = "close", time.Now().UTC(), p.Received(), reason
+		a.Phase, a.End, a.BytesReceived, a.Reason = "close", time.Now().UTC(), received(), reason
 		s.access.Append(a)
-		log.Info("video encoder disconnected", "reason", reason, "bytes", p.Received())
+		log.Info("video encoder disconnected", "reason", reason, "bytes", received())
 	}()
-	raw.SetWriteDeadline(time.Now().Add(introTime))
-	if p.Allow() != nil {
-		return
-	}
-	reason = st.receive(raw, p, src)
+	reason = receive()
 }
 
 // checkKey finds the station of a stream key. code is empty when it is right.
 func (s *Service) checkKey(c *videolink.Conn, id, password string) (st *station, code, text string) {
+	return s.checkEncoder(c.Client.Addr(), id, func(c *config.Station) (bool, error) {
+		if password == "" || c.SourcePasswordHash == "" {
+			return false, nil
+		}
+		return s.verifier.Verify(c.SourcePasswordHash, password)
+	})
+}
+
+func (s *Service) checkEncoder(client netip.Addr, id string, check func(*config.Station) (bool, error)) (st *station, code, text string) {
 	st = s.station(id)
-	try, err := s.guard.Load().Begin(c.Client.Addr(), id)
+	try, err := s.guard.Load().Begin(client, id)
 	if err == nil {
 		right := false
-		if st != nil && password != "" && st.cfg.Load().SourcePasswordHash != "" {
-			right, err = s.verifier.Verify(st.cfg.Load().SourcePasswordHash, password)
+		if st != nil {
+			right, err = check(st.cfg.Load())
 		}
 		switch {
 		case err != nil:
@@ -418,27 +449,50 @@ func (in *input) pass(p *av.Packet, v *av.Video, a *av.Audio, now time.Time) err
 		return err
 	}
 	in.st.ladder.feed(p, v, a, now)
+	in.st.others.feed(p, v, a)
 	return nil
+}
+
+// meter counts what comes in and compares it with the limit.
+type meter struct {
+	st      *station
+	before  int64
+	allowed budget
+}
+
+func (m *meter) note(received int64, now time.Time) bool {
+	n := received - m.before
+	if n <= 0 {
+		return true
+	}
+	m.before = received
+	m.st.bytesIn.Add(n)
+	m.st.s.metrics.bytesIn.Add(n)
+	return m.allowed.take(int(n), m.st.cfg.Load().MaxBitrateKbps, now)
+}
+
+func streamProblem(err error) string {
+	switch {
+	case errors.Is(err, av.ErrCodec):
+		return "codec"
+	case errors.Is(err, av.ErrKeyframes):
+		return "keyframes"
+	}
+	return "damaged"
 }
 
 // receive reads the stream until it ends and returns why.
 func (st *station) receive(c net.Conn, p *rtmp.Publisher, src *source) string {
 	var tags av.Tags
-	var allowed budget
 	in := input{st: st, src: src}
 	last := time.Now() // of a picture
-	before := p.Received()
+	count := meter{st: st, before: p.Received()}
 	for {
 		c.SetReadDeadline(time.Now().Add(st.s.cfg.SourceTimeout))
 		m, err := p.Read()
 		now := time.Now()
-		if n := p.Received() - before; n > 0 {
-			before += n
-			st.bytesIn.Add(n)
-			st.s.metrics.bytesIn.Add(n)
-			if !allowed.take(int(n), st.cfg.Load().MaxBitrateKbps, now) {
-				return "bitrate"
-			}
+		if !count.note(p.Received(), now) {
+			return "bitrate"
 		}
 		switch {
 		case errors.Is(err, io.EOF):
@@ -458,12 +512,8 @@ func (st *station) receive(c net.Conn, p *rtmp.Publisher, src *source) string {
 			err = in.write(pkt, tags.Video, tags.Audio, now)
 		}
 		switch {
-		case errors.Is(err, av.ErrCodec):
-			return "codec"
-		case errors.Is(err, av.ErrKeyframes):
-			return "keyframes"
 		case err != nil:
-			return "damaged"
+			return streamProblem(err)
 		case now.Sub(last) > 3*st.s.cfg.SourceTimeout:
 			return "no_pictures"
 		}

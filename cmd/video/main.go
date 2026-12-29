@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"rootstation.com/broadcast-server/internal/restream"
 	"rootstation.com/broadcast-server/internal/video"
 	"rootstation.com/broadcast-server/internal/videolink"
 )
@@ -34,7 +35,8 @@ func main() {
 
 func run() error {
 	cfg := video.Config{
-		ServerID: env("SERVER_ID", "srv1"), DataDir: env("DATA_DIR", "/var/lib/rootstation-video"), RecordDir: env("RECORD_DIR", "/var/lib/rootstation-recordings"), TranscodeDir: env("TRANSCODE_DIR", "/run/rootstation-transcode"), RunDir: env("RUN_DIR", "/run/rootstation-video"),
+		ServerID: env("SERVER_ID", "srv1"), DataDir: env("DATA_DIR", "/var/lib/rootstation-video"), RecordDir: env("RECORD_DIR", "/var/lib/rootstation-recordings"), TranscodeDir: env("TRANSCODE_DIR", "/run/rootstation-transcode"),
+		ForwardDir: env("FORWARD_DIR", "/run/rootstation-forward"), RunDir: env("RUN_DIR", "/run/rootstation-video"),
 		FilesDir: env("FILES_DIR", "/var/lib/rootstation-media/fallback"), GeoDir: env("GEO_DIR", "/var/lib/rootstation-media/geo"), SourceURL: os.Getenv("SOURCE_CODE_URL"),
 	}
 	if len(os.Args) > 1 {
@@ -44,8 +46,13 @@ func run() error {
 			return nil
 		case "health":
 			return health(filepath.Join(cfg.RunDir, videolink.ControlSocket))
+		case "forward": // sends streams on to other platforms, in a container of its own
+			slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+			slog.Info("forwarder started", "version", video.Version)
+			f := restream.Server{Private: os.Getenv("FORWARD_PRIVATE") == "1", Max: 500}
+			return f.ListenAndServe(filepath.Join(cfg.ForwardDir, restream.Socket))
 		}
-		return errors.New("usage: video [health | version]")
+		return errors.New("usage: video [forward | health | version]")
 	}
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	s, err := video.New(cfg)

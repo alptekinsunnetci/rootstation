@@ -11,6 +11,7 @@
 
   let at = 0; // where a recording goes on
   let hls = null, online = Boolean(source), wanted = !source && !/[?&]autoplay=0\b/.test(location.search), failures = 0, timer = 0, session = '', started = false;
+  let remote = '', heard = 0, asking = false, avoid = ''; // the edge server that sends the stream, and when it last did
 
   const flag = (name, on) => root.classList.toggle(name, on);
   function show() {
@@ -40,7 +41,7 @@
     goodbye();
     if (hls) { hls.destroy(); hls = null; }
     if (video.src) { video.removeAttribute('src'); video.load(); }
-    started = false;
+    started = false; remote = '';
     flag('edge', false);
     el('quality').hidden = true;
   }
@@ -83,7 +84,13 @@
     const h = hls = new Hls({ capLevelToPlayerSize: true, backBufferLength: 60, ...(source ? { startPosition: at } : { lowLatencyMode: true, maxLiveSyncPlaybackRate: 1.1 }) });
     h.on(Hls.Events.MANIFEST_PARSED, () => { qualities(); play(); });
     h.on(Hls.Events.LEVEL_SWITCHED, qualities);
-    h.on(Hls.Events.LEVEL_LOADING, (_, d) => { session = d.url.match(/\/hls\/([^/]+)\//)?.[1] ?? session; });
+    h.on(Hls.Events.LEVEL_LOADING, (_, d) => {
+      session = d.url.match(/\/hls\/([^/]+)\//)?.[1] ?? session;
+      const from = new URL(d.url, location.href).origin;
+      remote = from === location.origin ? '' : from;
+    });
+    heard = Date.now();
+    for (const e of [Hls.Events.LEVEL_LOADED, Hls.Events.FRAG_LOADED]) h.on(e, () => { heard = Date.now(); });
     let recovered = 0;
     h.on(Hls.Events.ERROR, (_, e) => {
       if (!e.fatal || h !== hls) return;
@@ -92,9 +99,23 @@
       if (e.type === Hls.ErrorTypes.MEDIA_ERROR && Date.now() - recovered > 10000) { recovered = Date.now(); return h.recoverMediaError(); }
       again(code === 503 ? say.busy : say.problem);
     });
-    h.loadSource(low === 'true' && !source ? url + '?low=1' : url);
+    const query = source ? '' : [low === 'true' && 'low=1', avoid && 'avoid=' + encodeURIComponent(avoid)].filter(Boolean).join('&');
+    avoid = '';
+    h.loadSource(query ? url + '?' + query : url);
     h.attachMedia(video);
   }
+
+  // An edge server that is gone or hangs is left at once. An encoder that is
+  // gone looks the same at first, therefore the edge is asked.
+  setInterval(async () => {
+    if (!hls || !remote || asking || Date.now() - heard < 2500) return;
+    const h = hls, from = remote;
+    asking = true;
+    try { await fetch(`${from}/${station}/alive`, { cache: 'no-store', signal: AbortSignal.timeout(2000) }); } catch {
+      if (h === hls) { teardown(); avoid = from; notice(say.problem); show(); start(); }
+    }
+    asking = false;
+  }, 500);
 
   // The choice only appears when the station offers several qualities.
   function qualities() {

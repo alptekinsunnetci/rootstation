@@ -38,6 +38,10 @@ writes down what is wanted and hands out finished files. Each file is encrypted 
 ChaCha20-Poly1305). Passphrase and storage key are encrypted for this container, so the panel can set them but not read them.
 Downloading, deleting and every change of the settings need the password again.
 
+**Video** is handled in containers of its own. The one that takes the streams and the one that decodes them have no network at all. Streams to other
+platforms leave through a third one, which connects to public addresses only. The stream keys of platforms and the passphrases for
+SRT are encrypted in the database.
+
 **Input** from encoders and listeners is limited in size and time: request headers, titles, bit rate, connections
 per address, waiting time. Uploaded files are converted by ffmpeg in a container without network access to the
 outside. Audio must consist of valid frames of the announced format, with checksums where the format has them (Ogg, FLAC);

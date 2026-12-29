@@ -265,10 +265,11 @@ func TestSnapshotParts(t *testing.T) {
 			}
 		}
 	}
-	check("engine", text(engineSnapshot(all, true)), []string{"radyo", "geheim-r", `"tv"`, `"kind":"video"`}, []string{"geheim-v", "low_latency", "max_viewers", "video_mbps"})
-	check("older engine", text(engineSnapshot(all, false)), []string{"radyo", "geheim-r"}, []string{`"tv"`, "geheim-v", "max_viewers", `"kind"`})
+	check("engine", text(engineSnapshot(all, true)), []string{"radyo", "geheim-r", `"tv"`, `"kind":"video"`}, []string{"geheim-v", "low_latency", "max_viewers"})
+	check("older engine", text(engineSnapshot(all, false)), []string{"radyo", "geheim-r"}, []string{`"tv"`, "geheim-v", "max_viewers", "video_mbps", `"kind"`})
 	check("video", text(videoSnapshot(all)), []string{`"tv"`, "geheim-v", "max_viewers", "video_mbps"}, []string{"radyo", "geheim-r", "home"})
-	check("edge", text(edgeSnapshot(all, &server{ID: "k1"}, cluster.Peer{Address: "a:1"})), []string{"radyo"}, []string{`"tv"`, "geheim", "max_viewers"})
+	check("edge", text(edgeSnapshot(all, &server{ID: "k1"}, cluster.Peer{Address: "a:1"}, true)), []string{"radyo", `"tv"`, "video_mbps"}, []string{"geheim", "low_latency", "max_viewers"})
+	check("older edge", text(edgeSnapshot(all, &server{ID: "k1"}, cluster.Peer{Address: "a:1"}, false)), []string{"radyo"}, []string{`"tv"`, "geheim", "video_mbps"})
 	if text(all) != before {
 		t.Error("the original was changed")
 	}
@@ -284,5 +285,81 @@ func TestVideoNotInstalled(t *testing.T) {
 	s.live.Store(&engineStatus{})
 	if err := s.videoReady(); err == nil || !strings.Contains(err.Error(), "updated first") {
 		t.Fatal(err)
+	}
+}
+
+// Passphrases and keys of other platforms reach only the video service.
+func TestVideoSecrets(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	a := e.setup()
+	e.eventually("video is ready", func() bool {
+		var o struct {
+			Ready bool `json:"video_ready"`
+		}
+		a.do("GET", "/overview", nil, 200, &o)
+		return o.Ready
+	})
+	a.do("POST", "/stations", m{"id": "tv", "kind": "video"}, 201, nil)
+	a.do("POST", "/stations", m{"id": "tv2", "kind": "video"}, 201, nil)
+	a.do("POST", "/stations", m{"id": "r"}, 201, nil)
+	video := func() *config.Video {
+		s, err := e.panel.buildSnapshot(t.Context(), e.panel.db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range s.Stations {
+			if x.ID == "tv" {
+				return x.Video
+			}
+		}
+		return nil
+	}
+	var srt struct{ Passphrase string }
+	a.do("POST", "/stations/r/srt", nil, 404, nil)
+	a.do("POST", "/stations/tv/srt", nil, 200, &srt)
+	if v := video(); len(srt.Passphrase) < 20 || v.SRTPassphrase != srt.Passphrase {
+		t.Fatal(srt, v)
+	}
+	var made struct{ ID string }
+	target := m{"name": "", "url": "rtmps://a.example.com/live2", "key": "geheim-1"}
+	a.do("POST", "/stations/r/targets", target, 404, nil)
+	a.do("POST", "/stations/tv/targets", m{"url": "https://a.example.com/x", "key": "k"}, 400, nil)
+	a.do("POST", "/stations/tv/targets", m{"url": "rtmp://a.example.com/x/k"}, 400, nil) // a key in the address would be shown
+	a.do("POST", "/stations/tv/targets", target, 201, &made)
+	path := "/stations/tv/targets/" + made.ID
+	body := a.do("GET", "/stations/tv", nil, 200, nil)
+	if strings.Contains(body, "geheim") || strings.Contains(body, srt.Passphrase) || !strings.Contains(body, `"a.example.com"`) || !strings.Contains(body, `"srt":true`) {
+		t.Fatal(body)
+	}
+	if v := video(); len(v.Targets) != 1 || v.Targets[0] != (config.VideoTarget{ID: made.ID, URL: "rtmps://a.example.com/live2", Key: "geheim-1"}) {
+		t.Fatalf("%+v", v.Targets)
+	}
+	a.do("PUT", path, m{"name": "A", "url": "rtmps://b.example.com/live2"}, 400, nil) // would send the key to another server
+	a.do("PUT", "/stations/tv2/targets/"+made.ID, m{"name": "A", "url": "rtmps://a.example.com/live2"}, 404, nil)
+	a.do("PUT", path, m{"name": "A", "url": "rtmps://a.example.com/live2", "enabled": false}, 204, nil)
+	if v := video(); len(v.Targets) != 0 {
+		t.Fatalf("%+v", v.Targets)
+	}
+	a.do("PUT", path, m{"name": "A", "url": "rtmps://b.example.com/live2", "key": "geheim-2", "enabled": true}, 204, nil)
+	if v := video(); len(v.Targets) != 1 || v.Targets[0].Key != "geheim-2" {
+		t.Fatalf("%+v", v.Targets)
+	}
+	for range maxTargets - 1 {
+		a.do("POST", "/stations/tv/targets", target, 201, nil)
+	}
+	a.do("POST", "/stations/tv/targets", target, 409, nil)
+	a.do("DELETE", path, nil, 204, nil)
+	a.do("DELETE", path, nil, 404, nil)
+	a.do("DELETE", "/stations/tv/srt", nil, 204, nil)
+	if video().SRTPassphrase != "" {
+		t.Fatal("SRT is still on")
+	}
+	var stored string
+	if err := e.panel.db.QueryRow(t.Context(), `SELECT string_agg(secret, ' ') FROM video_targets`).Scan(&stored); err != nil || stored == "" || strings.Contains(stored, "geheim") {
+		t.Fatal(stored, err)
+	}
+	if b := a.do("GET", "/audit", nil, 200, nil); strings.Contains(b, "geheim") || !strings.Contains(b, "video_target_added") {
+		t.Fatal("audit")
 	}
 }
